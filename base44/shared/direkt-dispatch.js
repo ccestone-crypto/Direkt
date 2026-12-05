@@ -1592,6 +1592,254 @@ function localHHMM(iso2, timeZone) {
 var round12 = (x) => Math.round(x * 10) / 10;
 var round23 = (x) => Math.round(x * 100) / 100;
 
+// lib/onboarding.ts
+var REQUIREMENTS = {
+  restaurant: {
+    party: "restaurant",
+    title: "Restaurant or food business",
+    summary: "Donate surplus food and get audit-ready records for the enhanced deduction.",
+    fields: [
+      { key: "legalName", label: "Legal business name", required: true, kind: "text" },
+      { key: "dba", label: "Doing business as (name on the door)", required: false, kind: "text" },
+      { key: "address", label: "Location address (San Francisco)", required: true, kind: "address" },
+      { key: "ein", label: "EIN", required: true, kind: "ein", help: "Format 12-3456789. The deduction belongs to this taxpayer." },
+      { key: "entityType", label: "Entity type", required: true, kind: "select", options: ["c_corp", "s_corp", "partnership", "sole_prop"] },
+      { key: "contactEmail", label: "Contact email", required: true, kind: "email" },
+      { key: "taxableIncome", label: "Estimated taxable income this year (for the 15% limit)", required: false, kind: "number", help: "Can be added later by your accountant." }
+    ],
+    docs: [
+      { key: "business_registration", label: "SF Business Registration Certificate", why: "Confirms the business and matches it to the city's registry.", required: true, expires: true },
+      { key: "health_permit", label: "SF DPH health permit", why: "Required to donate prepared food; we also check recent inspection results.", required: true, expires: true },
+      { key: "donor_agreement", label: "Food donation agreement (SB 1383)", why: "California requires a written agreement between large food generators and food recovery organizations.", required: true, expires: false, signInApp: true }
+    ]
+  },
+  food_program: {
+    party: "food_program",
+    title: "Food bank, pantry, shelter or meal program",
+    summary: "Receive donations that match what you can accept, with advance notice.",
+    fields: [
+      { key: "legalName", label: "Organization legal name", required: true, kind: "text" },
+      { key: "address", label: "Receiving address (San Francisco)", required: true, kind: "address" },
+      { key: "ein", label: "EIN", required: true, kind: "ein" },
+      { key: "programType", label: "Program type", required: true, kind: "select", options: ["meal_program", "shelter", "pantry", "food_bank"] },
+      { key: "accepts", label: "Food you can accept", required: true, kind: "multiselect", options: ["hot", "cold", "frozen", "ambient"] },
+      { key: "coldStorage", label: "Refrigerated storage on site", required: true, kind: "boolean" },
+      { key: "receivingHours", label: "Receiving hours", required: true, kind: "hours" },
+      { key: "contactEmail", label: "Contact email", required: true, kind: "email" }
+    ],
+    docs: [
+      { key: "irs_determination", label: "IRS 501(c)(3) determination letter", why: "The enhanced deduction (IRC \xA7170(e)(3)) only applies to gifts to qualifying charities that use the food to care for people in need. HQ also checks the EIN in the IRS Tax Exempt Organization Search.", required: true, expires: false },
+      { key: "food_safety", label: "Food safety permit or food handler certificate", why: "Shows the site can store and serve donated food safely.", required: true, expires: true },
+      { key: "recipient_agreement", label: "Food recovery agreement (SB 1383)", why: "The written agreement donors need for SB 1383, and the use-of-property statement for the donor's tax record.", required: true, expires: false, signInApp: true }
+    ]
+  },
+  driver: {
+    party: "driver",
+    title: "Paid driver",
+    summary: "Earn money moving food from restaurants to food programs, sized to your trunk.",
+    fields: [
+      { key: "fullName", label: "Full name", required: true, kind: "text" },
+      { key: "dateOfBirth", label: "Date of birth", required: true, kind: "date", help: "You must be at least 18." },
+      { key: "phone", label: "Mobile phone", required: true, kind: "phone" },
+      { key: "vehicle", label: "Vehicle (year, make, model)", required: true, kind: "text" },
+      { key: "trunkCuFt", label: "Trunk space (cu ft)", required: true, kind: "number" },
+      { key: "equipment", label: "Equipment", required: false, kind: "multiselect", options: ["insulated_bags", "cooler", "refrigerated"] }
+    ],
+    docs: [
+      { key: "drivers_license", label: "Driver's license (front)", why: "Confirms you can legally drive.", required: true, expires: true },
+      { key: "auto_insurance", label: "Proof of auto insurance", why: "Required for every trip.", required: true, expires: true },
+      { key: "background_check", label: "Background check", why: "Run by a screening provider after you consent. We only see the result.", required: true, expires: false, external: true },
+      { key: "payout_account", label: "Payout account", why: "Set up with the payments provider. Direkt never sees your bank details.", required: true, expires: false, external: true }
+    ]
+  },
+  volunteer: {
+    party: "volunteer",
+    title: "Student volunteer driver",
+    summary: "Log verified service hours by driving donations for food programs.",
+    fields: [
+      { key: "fullName", label: "Full name", required: true, kind: "text" },
+      { key: "dateOfBirth", label: "Date of birth", required: true, kind: "date", help: "You must be at least 18 to drive." },
+      { key: "school", label: "School", required: true, kind: "text" },
+      { key: "studentId", label: "Student ID (for your hours log)", required: false, kind: "text" },
+      { key: "email", label: "Email", required: true, kind: "email" },
+      { key: "trunkCuFt", label: "Trunk space (cu ft)", required: true, kind: "number" },
+      { key: "equipment", label: "Equipment", required: false, kind: "multiselect", options: ["insulated_bags", "cooler"] }
+    ],
+    docs: [
+      { key: "drivers_license", label: "Driver's license (front)", why: "Confirms you can legally drive.", required: true, expires: true },
+      { key: "auto_insurance", label: "Proof of auto insurance", why: "Required for every trip.", required: true, expires: true },
+      { key: "volunteer_waiver", label: "Volunteer liability waiver", why: "Covers you and the food programs while you volunteer.", required: true, expires: false, signInApp: true }
+    ]
+  },
+  carrier: {
+    party: "carrier",
+    title: "Food rescue or refrigerated carrier",
+    summary: "Take larger and refrigerated loads, and get manifests for your drivers.",
+    fields: [
+      { key: "legalName", label: "Company legal name", required: true, kind: "text" },
+      { key: "ein", label: "EIN", required: true, kind: "ein" },
+      { key: "contactEmail", label: "Dispatch contact email", required: true, kind: "email" },
+      { key: "fleet", label: "Vehicles (count, refrigerated count)", required: true, kind: "text" }
+    ],
+    docs: [
+      { key: "insurance_coi", label: "Certificate of insurance (commercial auto)", why: "Covers your vehicles and drivers on Direkt routes.", required: true, expires: true },
+      { key: "carrier_agreement", label: "Carrier services agreement", why: "Terms for routes, manifests and food-safety handling.", required: true, expires: false, signInApp: true },
+      { key: "reefer_logs", label: "Sample refrigeration temperature log", why: "Shows cold loads stay at 41\xB0F or below.", required: false, expires: false }
+    ]
+  }
+};
+function newApplication(party, id, now2 = (/* @__PURE__ */ new Date()).toISOString()) {
+  const docs = {};
+  for (const d of REQUIREMENTS[party].docs) docs[d.key] = { key: d.key, status: "missing" };
+  return { id, party, fields: {}, docs, status: "draft", history: [{ at: now2, by: "system", event: "created" }], createdAt: now2 };
+}
+function validateApplication(app, now2 = (/* @__PURE__ */ new Date()).toISOString()) {
+  const req = REQUIREMENTS[app.party];
+  const problems = [];
+  for (const f of req.fields) {
+    const v = app.fields[f.key];
+    const empty = v == null || v === "" || Array.isArray(v) && v.length === 0;
+    if (empty) {
+      if (f.required) problems.push(`${f.label} is required`);
+      continue;
+    }
+    const err = checkField(f, v, now2);
+    if (err) problems.push(`${f.label}: ${err}`);
+  }
+  for (const d of req.docs) {
+    const rec = app.docs[d.key];
+    if (!d.required || d.external) continue;
+    if (!rec || rec.status === "missing" || !rec.fileRef) problems.push(d.signInApp ? `Sign the ${d.label}` : `Upload your ${d.label}`);
+    else if (rec.status === "rejected") problems.push(`${d.label} was rejected: ${rec.note ?? "upload a new one"}`);
+    else if (d.expires && !rec.expiresOn) problems.push(`${d.label}: add its expiration date`);
+    else if (d.expires && rec.expiresOn <= now2.slice(0, 10)) problems.push(`${d.label} has expired`);
+  }
+  return problems;
+}
+function setField(app, key, value) {
+  if (!REQUIREMENTS[app.party].fields.some((f) => f.key === key)) throw new Error(`Unknown field ${key}`);
+  if (app.status === "approved" || app.status === "rejected") throw new Error("This application is closed; changes go through HQ");
+  return { ...app, fields: { ...app.fields, [key]: value } };
+}
+function attachDocument(app, key, file, now2 = (/* @__PURE__ */ new Date()).toISOString()) {
+  const d = REQUIREMENTS[app.party].docs.find((x) => x.key === key);
+  if (!d) throw new Error(`Unknown document ${key}`);
+  if (d.external) throw new Error(`${d.label} is completed with an outside provider`);
+  if (!/^(https:\/\/\S+|signed:\S+)$/.test(file.fileRef)) throw new Error("fileRef must be a stored https file URL or an in-app signature");
+  if (file.expiresOn && !/^\d{4}-\d{2}-\d{2}$/.test(file.expiresOn)) throw new Error("expiresOn must be YYYY-MM-DD");
+  const status = app.status === "needs_info" ? "needs_info" : app.status;
+  return {
+    ...app,
+    status,
+    docs: { ...app.docs, [key]: { key, status: "uploaded", fileRef: file.fileRef, fileName: file.fileName, expiresOn: file.expiresOn } },
+    history: [...app.history, { at: now2, by: "applicant", event: d.signInApp ? `signed ${key}` : `uploaded ${key}` }]
+  };
+}
+function setExternalStatus(app, key, status, now2 = (/* @__PURE__ */ new Date()).toISOString()) {
+  const d = REQUIREMENTS[app.party].docs.find((x) => x.key === key);
+  if (!d?.external) throw new Error(`${key} isn't handled by an outside provider`);
+  return {
+    ...app,
+    docs: { ...app.docs, [key]: { key, status, reviewedBy: "provider", reviewedAt: now2 } },
+    history: [...app.history, { at: now2, by: "system", event: `${key} ${status}` }]
+  };
+}
+function submitApplication(app, now2 = (/* @__PURE__ */ new Date()).toISOString()) {
+  if (app.status !== "draft" && app.status !== "needs_info") throw new Error(`Can't submit an application that is ${app.status}`);
+  const problems = validateApplication(app, now2);
+  if (problems.length) throw Object.assign(new Error("Application isn't complete"), { problems });
+  return { ...app, status: "submitted", history: [...app.history, { at: now2, by: "applicant", event: "submitted" }] };
+}
+function reviewDocument(app, key, decision, reviewer, note, now2 = (/* @__PURE__ */ new Date()).toISOString()) {
+  if (app.status !== "submitted" && app.status !== "needs_info") throw new Error("Only submitted applications can be reviewed");
+  const rec = app.docs[key];
+  if (!rec || rec.status === "missing") throw new Error("Nothing uploaded to review");
+  if (decision === "rejected" && !note?.trim()) throw new Error("Say why the document was rejected");
+  return {
+    ...app,
+    docs: { ...app.docs, [key]: { ...rec, status: decision, note: note?.trim(), reviewedBy: reviewer, reviewedAt: now2 } },
+    history: [...app.history, { at: now2, by: "hq", event: `${decision} ${key}`, note }]
+  };
+}
+function decideApplication(app, decision, reviewer, note, now2 = (/* @__PURE__ */ new Date()).toISOString()) {
+  if (app.status !== "submitted" && app.status !== "needs_info") throw new Error("Only submitted applications can be decided");
+  if (decision === "approve") {
+    const blockers = approvalBlockers(app, now2);
+    if (blockers.length) throw Object.assign(new Error("Can't approve yet"), { problems: blockers });
+  }
+  if (decision !== "approve" && !note?.trim()) throw new Error("Add a note for the applicant");
+  const status = decision === "approve" ? "approved" : decision === "reject" ? "rejected" : "needs_info";
+  return { ...app, status, history: [...app.history, { at: now2, by: "hq", event: status, note: note?.trim() || `by ${reviewer}` }] };
+}
+function approvalBlockers(app, now2 = (/* @__PURE__ */ new Date()).toISOString()) {
+  const out = validateApplication(app, now2);
+  for (const d of REQUIREMENTS[app.party].docs) {
+    if (d.required && app.docs[d.key]?.status !== "verified") out.push(`${d.label} isn't verified`);
+  }
+  return [...new Set(out)];
+}
+function isEligible(app, now2 = (/* @__PURE__ */ new Date()).toISOString()) {
+  const reasons = [];
+  if (app.status !== "approved") reasons.push(`Application is ${app.status.replace("_", " ")}`);
+  for (const d of REQUIREMENTS[app.party].docs) {
+    const rec = app.docs[d.key];
+    if (d.required && d.expires && rec?.expiresOn && rec.expiresOn <= now2.slice(0, 10)) reasons.push(`${d.label} expired ${rec.expiresOn}`);
+  }
+  return { eligible: reasons.length === 0, reasons };
+}
+function eligibleIds(apps, party, now2 = (/* @__PURE__ */ new Date()).toISOString()) {
+  const parties = Array.isArray(party) ? party : [party];
+  return new Set(apps.filter((a) => parties.includes(a.party) && isEligible(a, now2).eligible).map((a) => a.linkedRecordId ?? a.id));
+}
+function expiringSoon(apps, days = 30, now2 = (/* @__PURE__ */ new Date()).toISOString()) {
+  const today = now2.slice(0, 10);
+  const limit = new Date(Date.parse(`${today}T00:00:00Z`) + days * 864e5).toISOString().slice(0, 10);
+  const out = [];
+  for (const a of apps) {
+    if (a.status !== "approved") continue;
+    for (const d of REQUIREMENTS[a.party].docs) {
+      const e = a.docs[d.key]?.expiresOn;
+      if (d.expires && e && e > today && e <= limit) out.push({ applicationId: a.id, party: a.party, doc: d.label, expiresOn: e });
+    }
+  }
+  return out.sort((x, y) => x.expiresOn.localeCompare(y.expiresOn));
+}
+function checkField(f, v, now2) {
+  switch (f.kind) {
+    case "ein":
+      return /^\d{2}-\d{7}$/.test(String(v)) ? null : "use the format 12-3456789";
+    case "email":
+      return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(v)) ? null : "not a valid email";
+    case "phone":
+      return String(v).replace(/\D/g, "").length >= 10 ? null : "enter a 10-digit phone number";
+    case "number":
+      return Number.isFinite(Number(v)) && Number(v) >= 0 ? null : "must be a number";
+    case "date": {
+      const d = String(v);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return "use YYYY-MM-DD";
+      if (f.key === "dateOfBirth" && ageOn(d, now2) < 18) return "you must be at least 18 to drive";
+      return null;
+    }
+    case "select":
+      return f.options.includes(String(v)) ? null : `choose one of ${f.options.join(", ")}`;
+    case "multiselect":
+      return Array.isArray(v) && v.every((x) => f.options.includes(String(x))) ? null : "unknown option";
+    case "boolean":
+      return typeof v === "boolean" ? null : "yes or no";
+    case "hours":
+      return typeof v === "object" && v !== null && Object.keys(v).length > 0 ? null : "add at least one receiving window";
+    default:
+      return String(v).trim().length > 1 ? null : "too short";
+  }
+}
+function ageOn(dob, now2) {
+  const [y, m, d] = dob.split("-").map(Number);
+  const t = new Date(now2);
+  let age = t.getUTCFullYear() - y;
+  if (t.getUTCMonth() + 1 < m || t.getUTCMonth() + 1 === m && t.getUTCDate() < d) age--;
+  return age;
+}
+
 // lib/orders.ts
 var ARRIVAL_RADIUS_MILES = 0.15;
 var MAX_CODE_ATTEMPTS = 5;
@@ -2790,6 +3038,40 @@ async function handle(body, ctx = {}) {
     }
     case "volunteerSummary":
       return volunteerHoursSummary(body.logs, body.driverId);
+    case "onboardingRequirements":
+      return REQUIREMENTS[body.party] ?? (() => {
+        throw new Error("Unknown party");
+      })();
+    case "newApplication":
+      return newApplication(body.party, body.id, body.now);
+    case "updateApplication": {
+      let app = body.app;
+      for (const [k, v] of Object.entries(body.fields ?? {})) app = setField(app, k, v);
+      if (body.document) app = attachDocument(app, body.document.key, body.document, body.now);
+      return app;
+    }
+    case "validateApplication":
+      return validateApplication(body.app, body.now);
+    case "submitApplication":
+      try {
+        return { ok: true, app: submitApplication(body.app, body.now) };
+      } catch (err) {
+        if (!err.problems) throw err;
+        return { ok: false, app: body.app, problems: err.problems };
+      }
+    case "reviewDocument":
+      return reviewDocument(body.app, body.key, body.decision, body.reviewer, body.note, body.now);
+    case "externalCheck":
+      return setExternalStatus(body.app, body.key, body.status, body.now);
+    case "decideApplication":
+      try {
+        return { ok: true, app: decideApplication(body.app, body.decision, body.reviewer, body.note, body.now) };
+      } catch (err) {
+        if (!err.problems) throw err;
+        return { ok: false, app: body.app, problems: err.problems };
+      }
+    case "eligibility":
+      return { ids: [...eligibleIds(body.apps, body.party, body.now)], expiringSoon: expiringSoon(body.apps, 30, body.now) };
     case "proposeAddOn":
       return proposeAddOn(body.state, body.trip, { ...body.options ?? {}, here: body.here, now: body.now });
     case "acceptAddOn": {

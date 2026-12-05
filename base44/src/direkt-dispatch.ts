@@ -33,6 +33,16 @@
 //   dropoff        { trip, order, pin, evidence: { signedBy, tempF?, photoUrl? }, now? } → { ok, trip?, order, error? }
 //   proposeAddOn   { state, trip, here?, now? }                 → AddOnOffer | null (stack a nearby batch onto an active trip)
 //   acceptAddOn    { state, trip, addOn, now? }                 → { state, trip, offer, orders } (orders = new codes for added batches)
+//   onboardingRequirements { party }                           → fields + documents for that party's sign-up
+//   newApplication { party, id, now? }                          → draft Application
+//   updateApplication { app, fields?, document?: { key, fileRef, fileName?, expiresOn? }, now? } → Application
+//   validateApplication { app, now? }                           → string[] (what's missing)
+//   submitApplication { app, now? }                             → { ok, app, problems? }
+//   reviewDocument { app, key, decision: "verified"|"rejected", reviewer, note?, now? } → Application (HQ only)
+//   externalCheck  { app, key, status }                         → Application (provider webhook: background check, payouts)
+//   decideApplication { app, decision: "approve"|"needs_info"|"reject", reviewer, note?, now? } → { ok, app, problems? } (HQ only)
+//   eligibility    { apps, party, now? }                        → { ids, expiringSoon } ids allowed into matching/dispatch
+//   (HQ-only actions must check the Base44 user's role before calling.)
 //   Never send stored Orders straight to a client: always go through orderView, which hides the other parties' codes.
 //
 // Donation records (Step 7). `history` = DonationHistory (lib/records.ts) from your entities,
@@ -64,6 +74,19 @@ import {
 import { supplierManifest } from "../../lib/manifest.ts";
 import { buildDispatchView } from "../../lib/dispatch.ts";
 import { acceptAddOn, proposeAddOn } from "../../lib/stacking.ts";
+import {
+  REQUIREMENTS,
+  attachDocument,
+  decideApplication,
+  eligibleIds,
+  expiringSoon,
+  newApplication,
+  reviewDocument,
+  setExternalStatus,
+  setField,
+  submitApplication,
+  validateApplication,
+} from "../../lib/onboarding.ts";
 import {
   cancelOrders,
   completeDropoff,
@@ -157,6 +180,38 @@ export async function handle(body: any, ctx: HandleContext = {}): Promise<unknow
     }
     case "volunteerSummary":
       return volunteerHoursSummary(body.logs, body.driverId);
+    case "onboardingRequirements":
+      return REQUIREMENTS[body.party as keyof typeof REQUIREMENTS] ?? (() => { throw new Error("Unknown party"); })();
+    case "newApplication":
+      return newApplication(body.party, body.id, body.now);
+    case "updateApplication": {
+      let app = body.app;
+      for (const [k, v] of Object.entries(body.fields ?? {})) app = setField(app, k, v);
+      if (body.document) app = attachDocument(app, body.document.key, body.document, body.now);
+      return app;
+    }
+    case "validateApplication":
+      return validateApplication(body.app, body.now);
+    case "submitApplication":
+      try {
+        return { ok: true, app: submitApplication(body.app, body.now) };
+      } catch (err: any) {
+        if (!err.problems) throw err;
+        return { ok: false, app: body.app, problems: err.problems };
+      }
+    case "reviewDocument":
+      return reviewDocument(body.app, body.key, body.decision, body.reviewer, body.note, body.now);
+    case "externalCheck":
+      return setExternalStatus(body.app, body.key, body.status, body.now);
+    case "decideApplication":
+      try {
+        return { ok: true, app: decideApplication(body.app, body.decision, body.reviewer, body.note, body.now) };
+      } catch (err: any) {
+        if (!err.problems) throw err;
+        return { ok: false, app: body.app, problems: err.problems };
+      }
+    case "eligibility":
+      return { ids: [...eligibleIds(body.apps, body.party, body.now)], expiringSoon: expiringSoon(body.apps, 30, body.now) };
     case "proposeAddOn":
       return proposeAddOn(body.state, body.trip, { ...(body.options ?? {}), here: body.here, now: body.now });
     case "acceptAddOn": {
