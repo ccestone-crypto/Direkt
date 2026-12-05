@@ -1,9 +1,9 @@
 /* Shared by Direkt HQ and Direkt. Each app sets --accent / --accent-ink in its own index.css. */
 :root {
-  --bg: #eef1f2;
+  --bg: #faf6ec; /* cream */
   --surface: #ffffff;
-  --surface-2: #f5f7f7;
-  --line: #d6dcde;
+  --surface-2: #f6f0e1;
+  --line: #e4dccb;
   --ink: #1f2a2e;
   --ink-soft: #56646a;
   --alert: #a8321f;

@@ -1,5 +1,6 @@
 // Calls a Base44 backend function. invoke() resolves to { data }; errors come back as { error }.
 import { base44 } from "@/api/base44Client";
+import { signIn } from "@/lib/auth";
 
 export async function call(fn, action, payload = {}) {
   let res;
@@ -42,7 +43,7 @@ export async function callSignedIn(fn, action, payload = {}) {
     return await call(fn, action, payload);
   } catch (err) {
     if (err.needsLogin) {
-      base44.auth.redirectToLogin(window.location.href);
+      signIn();
       throw new Error("Sign in to continue. Taking you to the login page…");
     }
     throw err;
