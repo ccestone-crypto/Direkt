@@ -5,8 +5,8 @@
  * batch goes through hard filters for every receiver:
  *
  *   1. the receiver accepts the category
- *   2. it has cold storage if the food must stay cold
- *   3. it has room tonight
+ *   2. it has cold storage if the food must stay cold, and a freezer for frozen food
+ *   3. it has room tonight, and the batch meets its minimum weight
  *   4. it's open when the food arrives (or opens later, while the food is still safe)
  *   5. the trip fits the food's spoil window (3 hours for hot food, 48 for produce)
  *
@@ -14,11 +14,14 @@
  *
  *   score = deduction × marginalRate − trip cost + need priority + reliability bonus − wait
  *
- *   trip cost = fixed cost per trip + road miles × cost per mile
+ *   trip cost = fixed cost per trip + road miles × cost per mile, or
+ *               0 when the receiver collects for free (the food bank over 300 lb), or
+ *               the carrier's fee when a food rescue service such as ExtraFood takes it
  *   wait      = hours the food sits at the restaurant waiting for the receiver to open × a small
  *               penalty, so tonight's delivery beats tomorrow morning's when scores are close
  *
- * The highest score wins. If nothing passes the filters, or the best score
+ * Carriers collect at the donor and place the food with their own partner agencies,
+ * so a batch handed to a carrier is not sent to lib/routing.ts. The highest score wins. If nothing passes the filters, or the best score
  * isn't above zero, the batch goes to compost on site with the reason. Compost
  * isn't a charitable gift, so the batch earns no deduction.
  *
@@ -49,6 +52,7 @@ export const SPOIL_HOURS: Record<FoodCategory, number> = {
   cold_prepared: 24,
   protein: 24,
   dairy: 72,
+  frozen: 24 * 30, // while it stays frozen; it travels in a refrigerated vehicle
   produce: 48,
   bakery: 48,
   packaged: 24 * 30,
@@ -228,9 +232,19 @@ export interface ScoreBreakdown {
   score: number;
 }
 
+/**
+ * How the batch reaches the receiver:
+ *   deliver          a driver takes it from the donor (lib/routing.ts plans the trip)
+ *   receiver_pickup  the receiver collects for free with its own van (e.g. the food bank over 300 lb)
+ *   carrier          a food rescue service collects and places it with its own partners
+ */
+export type Handoff = "deliver" | "receiver_pickup" | "carrier";
+
 export interface Candidate {
   receiverId: string;
   receiverName: string;
+  handoff: Handoff;
+  /** Road miles from the donor (0 for carriers, which come to the donor). */
   miles: number;
   /** When the food would be handed over, if it can be. */
   deliverAt: string | null;
@@ -245,7 +259,9 @@ export type Destination =
       kind: "receiver";
       receiverId: string;
       receiverName: string;
+      handoff: Handoff;
       miles: number;
+      /** When the food leaves the donor's hands: delivery time, or the carrier's pickup time. */
       deliverAt: string;
       /** Receiving window that delivery falls in. */
       opens: string;
@@ -322,14 +338,23 @@ export function matchBatches(
     const perMile = CATEGORIES[batch.category].tempControlled ? o.costPerMileTempControlled : o.costPerMileAmbient;
 
     const candidates: Candidate[] = receivers.map((r) => {
-      const miles = Math.round(roadMiles(origin, r) * 10) / 10;
+      const isCarrier = r.type === "carrier";
+      const handoff: Handoff = isCarrier
+        ? "carrier"
+        : r.ownVan && r.freePickupMinLbs !== undefined && batch.pounds >= r.freePickupMinLbs
+          ? "receiver_pickup"
+          : "deliver";
+      const miles = isCarrier ? 0 : Math.round(roadMiles(origin, r) * 10) / 10;
       const failures: string[] = [];
       if (!r.accepts.includes(batch.category)) failures.push(`Doesn't take ${label}`);
       if (batch.temp === "cold" && !r.coldStorage) failures.push("No cold storage");
+      if (batch.category === "frozen" && !r.freezer) failures.push("No freezer");
+      if (r.minLbs !== undefined && batch.pounds < r.minLbs) failures.push(`Takes at least ${r.minLbs} lb`);
       const room = capacityLeft[r.id];
-      if (room < batch.pounds) failures.push(room <= 0 ? "At capacity tonight" : `Room for only ${room} lb tonight`);
+      if (room < batch.pounds) failures.push(room <= 0 ? "At capacity" : `Room for only ${room} lb`);
 
-      const travelMin = (miles / o.speedMph) * 60 + o.handlingMinutes;
+      // A carrier's driver comes to the donor; everyone else is a drive away.
+      const travelMin = isCarrier ? (r.handoffLeadMinutes ?? 60) : (miles / o.speedMph) * 60 + o.handlingMinutes;
       const arrival = new Date(ready.getTime() + travelMin * 60_000);
       const opening = nextOpening(r, arrival);
       let deliverAt: string | null = null;
@@ -344,14 +369,16 @@ export function matchBatches(
       let breakdown: ScoreBreakdown | null = null;
       if (failures.length === 0) {
         const taxValue = cents(batch.deduction * o.marginalRate);
-        const tripCost = cents(o.tripFixedCost + miles * perMile);
+        const tripCost = cents(
+          handoff === "carrier" ? (r.handoffFee ?? 0) : handoff === "receiver_pickup" ? 0 : o.tripFixedCost + miles * perMile,
+        );
         const need = cents(r.needPriority + (r.needs.includes(batch.category) ? o.needsBonus : 0));
         const reliability = cents(r.reliability * o.reliabilityWeight);
         const waitHours = Math.max(0, (Date.parse(deliverAt!) - arrival.getTime()) / 3_600_000);
         const wait = cents(waitHours * o.waitPenaltyPerHour);
         breakdown = { taxValue, tripCost, need, reliability, wait, score: cents(taxValue - tripCost + need + reliability - wait) };
       }
-      return { receiverId: r.id, receiverName: r.name, miles, deliverAt, passed: failures.length === 0, failures, breakdown };
+      return { receiverId: r.id, receiverName: r.name, handoff, miles, deliverAt, passed: failures.length === 0, failures, breakdown };
     });
 
     candidates.sort(
@@ -371,6 +398,7 @@ export function matchBatches(
         kind: "receiver",
         receiverId: r.id,
         receiverName: r.name,
+        handoff: best.handoff,
         miles: best.miles,
         deliverAt: best.deliverAt!,
         opens: opening.opens.toISOString(),
@@ -380,23 +408,29 @@ export function matchBatches(
       };
     } else if (best?.passed) {
       const b = best.breakdown!;
+      const where = best.handoff === "carrier" ? "charges" : `is ${best.miles} mi away:`;
       destination = {
         kind: "compost",
         reasonCode: "not_worth_trip",
         reason:
-          `Not worth the trip. The best option, ${best.receiverName}, is ${best.miles} mi away: ` +
+          `Not worth the trip. The best option, ${best.receiverName}, ${where} ` +
           `$${b.tripCost.toFixed(2)} to get there for $${b.taxValue.toFixed(2)} in tax savings.`,
       };
     } else {
-      const takers = candidates.filter((c) => !c.failures.some((f) => f.startsWith("Doesn't take")));
+      const takers = candidates
+        .filter((c) => !c.failures.some((f) => f.startsWith("Doesn't take")))
+        .sort((a, b) => a.miles - b.miles);
+      const tooLate = takers.length > 0 && takers.every((c) => c.failures.some((f) => f.startsWith("Next open") || f.startsWith("No receiving")));
       destination = {
         kind: "compost",
         reasonCode: "no_receiver",
         reason:
           takers.length === 0
             ? `No receiver on the list takes ${label}.`
-            : `No receiver that takes ${label} can receive it before it spoils at ${formatSF(spoilBy)}. ` +
-              `Closest: ${takers.sort((a, b) => a.miles - b.miles)[0].receiverName} (${takers[0].failures[0].toLowerCase()}).`,
+            : (tooLate
+                ? `No receiver that takes ${label} can receive it before it spoils at ${formatSF(spoilBy)}. `
+                : `No receiver that takes ${label} can take this batch. `) +
+              `Closest: ${takers[0].receiverName} (${takers[0].failures.join("; ").toLowerCase()}).`,
       };
     }
 
@@ -449,14 +483,48 @@ export function matchEntries(
 
 // ---------- hand-off to routing (lib/routing.ts) ----------
 
-/** Sites for the router: each donor location and each receiver. */
+/** Sites for the router: each donor location and each receiver (carriers excluded). */
 export function toRoutingSites(locations: Restaurant[], receivers: Receiver[]): Site[] {
   return [
     ...locations
       .filter((l) => l.lat != null && l.lng != null)
       .map((l): Site => ({ id: l.id, kind: "supplier", name: l.name, address: `${l.address}, San Francisco, CA`, lat: l.lat!, lng: l.lng! })),
-    ...receivers.map((r): Site => ({ id: r.id, kind: "receiver", name: r.name, address: r.address, lat: r.lat, lng: r.lng, instructions: r.notes })),
+    ...receivers
+      .filter((r) => r.type !== "carrier")
+      .map((r): Site => ({ id: r.id, kind: "receiver", name: r.name, address: r.address, lat: r.lat, lng: r.lng, instructions: r.notes })),
   ];
+}
+
+export interface CarrierHandoff {
+  carrierId: string;
+  carrierName: string;
+  batchId: string;
+  locationId: string;
+  description: string;
+  lbs: number;
+  temp: Temp;
+  /** When the carrier's driver should be at the donor. */
+  pickupAt: string;
+  fee: number;
+}
+
+/** Batches handed to food rescue carriers: one booking request per batch, grouped by carrier. */
+export function carrierHandoffs(result: MatchResult): CarrierHandoff[] {
+  return result.matches.flatMap((m) => {
+    const d = m.destination;
+    if (d.kind !== "receiver" || d.handoff !== "carrier") return [];
+    return [{
+      carrierId: d.receiverId,
+      carrierName: d.receiverName,
+      batchId: m.batch.id,
+      locationId: m.batch.locationId,
+      description: m.batch.items.map((i) => `${i.quantity} ${i.unit} ${i.name}`).join(", "),
+      lbs: m.batch.pounds,
+      temp: m.batch.temp,
+      pickupAt: d.deliverAt,
+      fee: d.breakdown.tripCost,
+    }];
+  });
 }
 
 /**
@@ -467,7 +535,8 @@ export function toRoutingJobs(result: MatchResult, pickupWindowMinutes = 60): Jo
   const jobs: Job[] = [];
   for (const m of result.matches) {
     const d = m.destination;
-    if (d.kind !== "receiver") continue;
+    // Carriers run their own pickups, so they don't go to the router.
+    if (d.kind !== "receiver" || d.handoff === "carrier") continue;
     const ready = new Date(m.batch.readyAt);
     const base = ready.getTime() - sfClock(ready).minutes * 60_000;
     const rel = (iso: string) => (Date.parse(iso) - base) / 60_000;

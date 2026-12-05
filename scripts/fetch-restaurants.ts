@@ -1,16 +1,22 @@
 /**
  * Builds data/sf-restaurants.json from two DataSF datasets (no API key needed):
  *
- *   g8m3-pdis  Registered Business Locations: the base list of restaurants and addresses
+ *   g8m3-pdis  Registered Business Locations: the base list of food businesses and addresses
  *   tvy3-wexg  Health Inspections, 2023–Present: coordinates and a food-safety signal
  *
  * Uses data.sf.gov. The old data.sfgov.org domain stopped working after Nov. 20, 2026.
  *
+ * Donors are restaurants, caterers and contract food service, plus grocery stores,
+ * specialty food markets and grocery wholesalers (SB 1383 Tier 1 generators).
+ * The file names still say "restaurants" for compatibility.
+ *
  * Usage: node scripts/fetch-restaurants.ts [--demo 40]
- *   --demo N  also writes data/demo-restaurants.json, a mix of N restaurants
- *             with inspection matches for the demo
+ *   --demo N  also writes data/demo-restaurants.json: the locations already in
+ *             data/group.json and the current demo file (so IDs stay stable),
+ *             filled up to N restaurants, plus a few grocers and wholesalers
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { GROCERY_SEGMENTS as GROCERY_SEGMENT_LIST } from "../lib/types.ts";
 
 const BASE = "https://data.sf.gov/resource";
 
@@ -20,7 +26,15 @@ const NAICS: Record<string, string> = {
   "722513": "limited_service",
   "722320": "caterer",
   "722310": "food_service_contractor",
+  // Grocery retail and wholesale. Liquor and convenience stores are left out.
+  "445110": "grocery",
+  "445100": "grocery",
+  "445230": "specialty_market", // fruit and vegetable markets
+  "445240": "specialty_market", // meat markets
+  "424410": "food_wholesaler", // general-line grocery wholesalers
+  "424490": "food_wholesaler", // other grocery wholesalers
 };
+const GROCERY_SEGMENTS = new Set(GROCERY_SEGMENT_LIST);
 
 // The safety signal counts only inspections from the last 12 months.
 const SAFETY_WINDOW_DAYS = 365;
@@ -236,23 +250,54 @@ async function main() {
   writeFileSync("data/sf-restaurants.json", JSON.stringify({ meta, restaurants }, null, 1));
 
   const counts = restaurants.reduce<Record<string, number>>((m, r) => ((m[r.safety] = (m[r.safety] ?? 0) + 1), m), {});
-  console.log(`Wrote data/sf-restaurants.json: ${restaurants.length} restaurants, ${matched} matched to inspections`);
+  const bySeg = restaurants.reduce<Record<string, number>>((m, r) => ((m[r.segment] = (m[r.segment] ?? 0) + 1), m), {});
+  console.log(`Wrote data/sf-restaurants.json: ${restaurants.length} locations, ${matched} matched to inspections`);
+  console.log(`  segments: ${JSON.stringify(bySeg)}`);
   console.log(`  safety: ${JSON.stringify(counts)}`);
 
   if (demoCount > 0) {
-    // Demo set: geocoded, inspection-matched, mostly full-service, plus a few
+    // Keep every location the demo already uses, so group.json and scenarios keep working.
+    const readIds = (path: string, f: (j: any) => string[]) =>
+      existsSync(path) ? f(JSON.parse(readFileSync(path, "utf8"))) : [];
+    const keep = new Set([
+      ...readIds("data/group.json", (j) => j.locationIds),
+      ...readIds("data/demo-restaurants.json", (j) => j.restaurants.map((r: Restaurant) => r.id)),
+    ]);
+    const byId = new Map(restaurants.map((r) => [r.id, r]));
+    const demo: Restaurant[] = [...keep].map((id) => byId.get(id)).filter((r): r is Restaurant => Boolean(r));
+    const missing = [...keep].filter((id) => !byId.has(id));
+    if (missing.length) console.warn(`  ${missing.length} demo locations are no longer open in DataSF: ${missing.join(", ")}`);
+
+    // Fill up: geocoded and inspection-matched, mostly full-service, plus a few
     // caution/blocked donors so the food-safety rule shows up in the demo.
-    const pool = restaurants.filter((r) => r.lat && r.inspection);
-    const pick = (f: (r: Restaurant) => boolean, n: number) => pool.filter(f).slice(0, n);
-    const flagged = [...pick((r) => r.safety === "blocked", 2), ...pick((r) => r.safety === "caution", 2)];
-    const nCaterer = Math.round(demoCount * 0.1);
-    const rest = [
-      ...pick((r) => r.safety === "ok" && r.segment === "caterer", nCaterer),
-      ...pick((r) => r.safety === "ok" && r.segment === "full_service", demoCount),
-    ].slice(0, demoCount - flagged.length);
-    const demo = [...rest, ...flagged];
+    const pool = restaurants.filter((r) => r.lat && r.inspection && !demo.includes(r));
+    const pick = (f: (r: Restaurant) => boolean, n: number) => pool.filter(f).slice(0, Math.max(0, n));
+    const isFood = (r: Restaurant) => !GROCERY_SEGMENTS.has(r.segment);
+    const nFood = demo.filter(isFood).length;
+    if (nFood < demoCount) {
+      const flagged = [...pick((r) => r.safety === "blocked" && isFood(r), 2), ...pick((r) => r.safety === "caution" && isFood(r), 2)];
+      demo.push(...flagged, ...pick((r) => r.safety === "ok" && r.segment === "full_service", demoCount - nFood - flagged.length));
+    }
+    // A few grocers and wholesalers with clean inspections. NAICS codes are self-reported
+    // (coffee shops call themselves grocers), so also require a market or wholesale
+    // health permit, largest stores first: they're the likely SB 1383 Tier 1 generators.
+    const has = (seg: string) => demo.filter((r) => r.segment === seg).length;
+    const sizeRank = (p: string | null) =>
+      !p ? 9 : /SUPERMARKET/.test(p) ? 0 : /10001|20001/.test(p) ? 1 : /5001 - 10000/.test(p) ? 2 : /RETAIL MKTS|WHOLESALE|PROCESS|WAREHOUSE/.test(p) ? 3 : 9;
+    const pickGrocer = (seg: string, n: number) =>
+      pool
+        .filter((r) => r.safety === "ok" && r.segment === seg && sizeRank(r.permitType) < 9)
+        .filter((r) => seg !== "food_wholesaler" || /WHOLESALE/.test(r.permitType ?? ""))
+        .sort((a, b) => sizeRank(a.permitType) - sizeRank(b.permitType))
+        .slice(0, Math.max(0, n));
+    demo.push(
+      ...pickGrocer("grocery", 3 - has("grocery")),
+      ...pickGrocer("food_wholesaler", 2 - has("food_wholesaler")),
+      ...pickGrocer("specialty_market", 1 - has("specialty_market")),
+    );
     writeFileSync("data/demo-restaurants.json", JSON.stringify({ meta, restaurants: demo }, null, 1));
-    console.log(`Wrote data/demo-restaurants.json: ${demo.length} restaurants`);
+    const segs = demo.reduce<Record<string, number>>((m, r) => ((m[r.segment] = (m[r.segment] ?? 0) + 1), m), {});
+    console.log(`Wrote data/demo-restaurants.json: ${demo.length} locations ${JSON.stringify(segs)}`);
   }
 }
 

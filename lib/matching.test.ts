@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   buildBatches,
+  carrierHandoffs,
   matchEntries,
   nextOpening,
   sfClock,
@@ -103,7 +104,7 @@ test("capacity is shared between batches, most valuable first", () => {
   assert.equal(hot.destination.kind, "receiver");
   const protein = r.matches.find((m) => m.batch.category === "protein")!;
   assert.equal(protein.destination.kind, "compost");
-  assert.match(protein.candidates[0].failures.join(), /Room for only 7 lb tonight/);
+  assert.match(protein.candidates[0].failures.join(), /Room for only 7 lb/);
 });
 
 test("prepared food from a donor with a recent closure is composted, not routed", () => {
@@ -155,4 +156,77 @@ test("matched batches hand off to the router as feasible jobs", () => {
   const plan = solveRoutes(input, haversineMatrix(routingCoords(input)), { seed: 1, iterations: 300 });
   assert.equal(plan.unassigned.length, 0, JSON.stringify(plan.unassigned));
   assert.equal(plan.totals.jobsRouted, jobs.length);
+});
+
+// ---------- grocers, frozen food, free pickup and carriers ----------
+
+const groceryGroup = read("data/grocery-group.json");
+const groceryScenario: SurplusEntry = read("data/scenario-grocery.json").entry;
+
+test("grocery scenario: produce over 300 lb goes to the food bank, which collects for free", () => {
+  const r = matchEntries([groceryScenario], restaurants, receivers, groceryGroup);
+  const produce = r.matches.find((m) => m.batch.category === "produce")!;
+  assert.ok(produce.batch.pounds >= 300);
+  const d = produce.destination;
+  assert.equal(d.kind, "receiver");
+  if (d.kind === "receiver") {
+    assert.equal(d.receiverId, "rcv-sfmfb");
+    assert.equal(d.handoff, "receiver_pickup");
+    assert.equal(d.breakdown.tripCost, 0);
+  }
+  // Below 300 lb, the same food bank would need a drop-off and charge the trip.
+  const small: SurplusEntry = { ...groceryScenario, id: "small", items: groceryScenario.items.filter((i) => i.id === "g3") };
+  const s = matchEntries([small], restaurants, receivers.filter((x) => x.id === "rcv-sfmfb"), groceryGroup);
+  const sd = s.matches[0].destination;
+  assert.equal(sd.kind === "receiver" && sd.handoff, "deliver");
+});
+
+test("frozen food only goes to receivers with a freezer", () => {
+  const r = matchEntries([groceryScenario], restaurants, receivers, groceryGroup);
+  const frozen = r.matches.find((m) => m.batch.category === "frozen")!;
+  const withFreezer = new Set(receivers.filter((x) => x.freezer).map((x) => x.id));
+  assert.equal(frozen.destination.kind, "receiver");
+  assert.ok(withFreezer.has((frozen.destination as { receiverId: string }).receiverId));
+  for (const c of frozen.candidates) if (!withFreezer.has(c.receiverId)) assert.equal(c.passed, false);
+  assert.match(frozen.candidates.find((c) => c.receiverId === "rcv-mother-browns")!.failures.join(), /No freezer/);
+  // Frozen food rides in a refrigerated vehicle.
+  assert.equal(frozen.batch.temp, "cold");
+});
+
+test("every batch in the grocery scenario is donated and the jobs route", () => {
+  const r = matchEntries([groceryScenario], restaurants, receivers, groceryGroup);
+  assert.equal(r.totals.composted, 0);
+  const jobs = toRoutingJobs(r);
+  assert.equal(jobs.length, r.totals.donated);
+});
+
+test("a batch handed to ExtraFood is booked with the carrier, not sent to the router", () => {
+  // Only receivers without freezers, plus ExtraFood: the frozen dinners can only go to the carrier.
+  const pool = receivers.filter((x) => !x.freezer || x.type === "carrier");
+  const frozenOnly: SurplusEntry = { ...groceryScenario, id: "fz", items: groceryScenario.items.filter((i) => i.category === "frozen") };
+  const r = matchEntries([frozenOnly], restaurants, pool, groceryGroup);
+  const d = r.matches[0].destination;
+  assert.equal(d.kind, "receiver");
+  if (d.kind === "receiver") {
+    assert.equal(d.receiverId, "carrier-extrafood");
+    assert.equal(d.handoff, "carrier");
+    assert.equal(d.breakdown.tripCost, 25);
+    // The driver is at the store an hour after the food is ready.
+    assert.equal(Date.parse(d.deliverAt) - Date.parse(frozenOnly.readyAt), 60 * 60_000);
+  }
+  assert.equal(toRoutingJobs(r).length, 0);
+  const bookings = carrierHandoffs(r);
+  assert.equal(bookings.length, 1);
+  assert.equal(bookings[0].carrierName, "ExtraFood (Food Runners)");
+  assert.equal(bookings[0].lbs, 96);
+  assert.ok(!toRoutingSites([homey], receivers).some((s) => s.id === "carrier-extrafood"));
+});
+
+test("receivers can set a minimum batch weight", () => {
+  const picky: Receiver[] = [{ ...receivers.find((x) => x.id === "rcv-glide")!, minLbs: 100 }];
+  const r = matchEntries([scenario], restaurants, picky, tax);
+  const sandwiches = r.matches.find((m) => m.batch.category === "cold_prepared")!;
+  assert.equal(sandwiches.destination.kind, "compost");
+  assert.match(sandwiches.candidates[0].failures.join(), /Takes at least 100 lb/);
+  assert.match(sandwiches.destination.kind === "compost" ? sandwiches.destination.reason : "", /Takes at least 100 lb|takes at least 100 lb/);
 });

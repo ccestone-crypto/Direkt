@@ -1,17 +1,26 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CATEGORIES, type FoodCategory, type MenuItem, type Restaurant, type SurplusItem } from "@/lib/types";
+import { CATEGORIES, type Channel, type FoodCategory, type MenuItem, type Restaurant, type SurplusItem } from "@/lib/types";
 import { preparedFoodHold, summarizeEntry, type TaxProfile } from "@/lib/surplus";
 import { loadEntries, saveEntry } from "@/lib/store";
+import type { Account } from "@/lib/demo";
 
 interface Props {
-  locations: Restaurant[];
+  accounts: Account[];
   menu: MenuItem[];
-  tax: TaxProfile;
-  groupName: string;
-  marginalRateNote: string;
   disclaimer: string;
+}
+
+function taxProfile(a: Account): TaxProfile {
+  return {
+    entityType: a.entityType,
+    taxYear: a.taxYear,
+    taxableIncome: a.taxableIncome,
+    marginalRate: a.marginalRate,
+    ytdDeductions: a.ytdDeductions,
+    carryforwards: a.carryforwards,
+  };
 }
 
 /** An item row on the form. Keeps lbsPerUnit so pounds follow quantity until edited by hand. */
@@ -30,12 +39,14 @@ function newId() {
   return Math.random().toString(36).slice(2, 10);
 }
 
-/** Today at 9:00 pm as a value for a datetime-local input. */
-function defaultReadyAt(): string {
+/**
+ * Default pickup time for a datetime-local input: today at 9:00 pm for restaurants
+ * (surplus at close) and 10:00 am for grocers (the morning pull).
+ */
+function defaultReadyAt(channel: Channel): string {
   const d = new Date();
-  d.setHours(21, 0, 0, 0);
   const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T21:00`;
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${channel === "grocery" ? "10:00" : "21:00"}`;
 }
 
 function formatReady(value: string): string {
@@ -58,8 +69,14 @@ const blankCustom = {
   lbsPerUnit: "",
 };
 
-export default function SurplusForm({ locations, menu, tax, groupName, marginalRateNote, disclaimer }: Props) {
+export default function SurplusForm({ accounts, menu: allItems, disclaimer }: Props) {
+  const locations = useMemo(() => accounts.flatMap((a) => a.locations), [accounts]);
   const [locationId, setLocationId] = useState(locations[0]?.id ?? "");
+  const account = accounts.find((a) => a.locations.some((l) => l.id === locationId)) ?? accounts[0];
+  const tax = useMemo(() => taxProfile(account), [account]);
+  const groupName = account.name.replace(/ \(demo account\)$/, "");
+  const marginalRateNote = account.marginalRateNote;
+  const menu = useMemo(() => allItems.filter((m) => m.channel === account.channel), [allItems, account.channel]);
   const [readyAt, setReadyAt] = useState("");
   const [safeHarbor, setSafeHarbor] = useState(false);
   const [rows, setRows] = useState<Row[]>([]);
@@ -74,14 +91,18 @@ export default function SurplusForm({ locations, menu, tax, groupName, marginalR
   const customNameRef = useRef<HTMLInputElement>(null);
 
   // Set on the client so the server-rendered time matches the user's timezone.
-  useEffect(() => setReadyAt(defaultReadyAt()), []);
+  // Restaurants and grocers have different defaults, so reset when the account changes.
+  useEffect(() => {
+    setReadyAt(defaultReadyAt(account.channel));
+    setPickSku(menu[0]?.sku ?? "");
+  }, [account.channel, menu]);
 
-  // Count entries already logged in this browser toward the year-to-date total.
+  // Count entries this account already logged in this browser toward its year-to-date total.
   useEffect(() => {
     const refresh = () => {
       let total = 0;
       for (const e of loadEntries()) {
-        const loc = locations.find((l) => l.id === e.locationId);
+        const loc = account.locations.find((l) => l.id === e.locationId);
         if (!loc) continue;
         total += summarizeEntry(e.items, { safeHarbor: e.safeHarbor, location: loc, tax: { ...tax, ytdDeductions: 0 } })
           .totalDeduction;
@@ -91,7 +112,7 @@ export default function SurplusForm({ locations, menu, tax, groupName, marginalR
     refresh();
     window.addEventListener("direkt:entries", refresh);
     return () => window.removeEventListener("direkt:entries", refresh);
-  }, [locations, tax]);
+  }, [account, tax]);
   useEffect(() => {
     if (customOpen) customNameRef.current?.focus();
   }, [customOpen]);
@@ -104,6 +125,14 @@ export default function SurplusForm({ locations, menu, tax, groupName, marginalR
     () => (location ? summarizeEntry(rows, { safeHarbor, location, tax: ytdTax }) : null),
     [rows, safeHarbor, location, ytdTax],
   );
+
+  function changeLocation(id: string) {
+    const next = accounts.find((a) => a.locations.some((l) => l.id === id));
+    // Items belong to one account's menu or shelf, so start over when the account changes.
+    if (next && next.id !== account.id) setRows([]);
+    setLocationId(id);
+    setLogged(null);
+  }
 
   function addRow(row: Omit<Row, "id">) {
     const id = newId();
@@ -149,7 +178,7 @@ export default function SurplusForm({ locations, menu, tax, groupName, marginalR
     const fmv = num(custom.unitFmv);
     const basis = num(custom.unitBasis);
     if (!custom.name.trim()) return setError("Give the item a name.");
-    if (fmv <= 0) return setError("Enter the menu price for one unit.");
+    if (fmv <= 0) return setError("Enter the price for one unit.");
     if (!safeHarbor && basis <= 0) {
       return setError("Enter the cost for one unit, or turn on the 25% safe harbor.");
     }
@@ -218,20 +247,24 @@ export default function SurplusForm({ locations, menu, tax, groupName, marginalR
   return (
     <main className="surplus">
       <section className="entry" aria-labelledby="entry-title">
-        <h1 id="entry-title" className="page-title">Tonight&rsquo;s surplus</h1>
+        <h1 id="entry-title" className="page-title">Today&rsquo;s surplus</h1>
         <p className="lede">
-          Log what&rsquo;s left at close. Direkt works out the deduction on each item and holds back anything
-          that shouldn&rsquo;t be donated.
+          Log what&rsquo;s left after close or the morning pull. Direkt works out the deduction on each item and
+          holds back anything that shouldn&rsquo;t be donated.
         </p>
 
         <div className="panel location-panel">
           <label className="field">
             <span className="field-label">Location</span>
-            <select value={locationId} onChange={(e) => { setLocationId(e.target.value); setLogged(null); }}>
-              {locations.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.name}, {l.neighborhood}
-                </option>
+            <select value={locationId} onChange={(e) => changeLocation(e.target.value)}>
+              {accounts.map((a) => (
+                <optgroup key={a.id} label={a.name}>
+                  {a.locations.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.name}, {l.neighborhood}
+                    </option>
+                  ))}
+                </optgroup>
               ))}
             </select>
           </label>
@@ -260,8 +293,8 @@ export default function SurplusForm({ locations, menu, tax, groupName, marginalR
             <span>
               <strong>Use the 25% safe harbor</strong>
               <span className="hint">
-                For kitchens without dish-level costs. Each item&rsquo;s cost is set to 25% of its menu price,
-                so the deduction comes to half the menu price.
+                For kitchens without dish-level costs. Each item&rsquo;s cost is set to 25% of its price,
+                so the deduction comes to half the price.
               </span>
             </span>
           </label>
@@ -269,7 +302,7 @@ export default function SurplusForm({ locations, menu, tax, groupName, marginalR
 
         <form className="panel add-panel" onSubmit={addFromMenu} aria-label="Add a menu item">
           <label className="field grow">
-            <span className="field-label">Menu item</span>
+            <span className="field-label">{account.channel === "grocery" ? "Product" : "Menu item"}</span>
             <select value={pickSku} onChange={(e) => setPickSku(e.target.value)}>
               {menuByCategory.map(({ c, items }) => (
                 <optgroup key={c} label={CATEGORIES[c].label}>
@@ -293,12 +326,12 @@ export default function SurplusForm({ locations, menu, tax, groupName, marginalR
             aria-expanded={customOpen}
             onClick={() => setCustomOpen((o) => !o)}
           >
-            {customOpen ? "Close" : "Add an item that isn't on the menu"}
+            {customOpen ? "Close" : account.channel === "grocery" ? "Add a product that isn't listed" : "Add an item that isn't on the menu"}
           </button>
         </form>
 
         {customOpen && (
-          <form className="panel custom-panel" onSubmit={addCustom} aria-label="Add an item that isn't on the menu">
+          <form className="panel custom-panel" onSubmit={addCustom} aria-label="Add an item that isn't listed">
             <label className="field grow">
               <span className="field-label">Item</span>
               <input ref={customNameRef} value={custom.name} onChange={(e) => setCustom({ ...custom, name: e.target.value })} />
@@ -319,7 +352,7 @@ export default function SurplusForm({ locations, menu, tax, groupName, marginalR
               <input value={custom.unit} onChange={(e) => setCustom({ ...custom, unit: e.target.value })} />
             </label>
             <label className="field small">
-              <span className="field-label">Menu price</span>
+              <span className="field-label">Price</span>
               <input inputMode="decimal" value={custom.unitFmv} onChange={(e) => setCustom({ ...custom, unitFmv: e.target.value })} />
             </label>
             <label className="field small">
@@ -344,7 +377,7 @@ export default function SurplusForm({ locations, menu, tax, groupName, marginalR
 
         {rows.length === 0 ? (
           <p className="empty">
-            Nothing logged yet. Pick a menu item above and add it, then adjust quantities and pounds below.
+            Nothing logged yet. Pick an item above and add it, then adjust quantities and pounds below.
           </p>
         ) : (
           <div className="items-wrap">
@@ -355,7 +388,7 @@ export default function SurplusForm({ locations, menu, tax, groupName, marginalR
                   <th scope="col">Item</th>
                   <th scope="col" className="num">Qty</th>
                   <th scope="col" className="num">Pounds</th>
-                  <th scope="col" className="num">Menu price</th>
+                  <th scope="col" className="num">Price</th>
                   <th scope="col" className="num">Cost</th>
                   <th scope="col" className="num">Deduction</th>
                   <th scope="col"><span className="sr-only">Remove</span></th>
@@ -391,9 +424,9 @@ export default function SurplusForm({ locations, menu, tax, groupName, marginalR
                           onChange={(e) => updateRow(r.id, { pounds: num(e.target.value), poundsEdited: true })}
                         />
                       </td>
-                      <td className="num" data-label="Menu price">
+                      <td className="num" data-label="Price">
                         <input
-                          aria-label={`Menu price of ${r.name}`}
+                          aria-label={`Price of ${r.name}`}
                           type="number" min="0" step="any"
                           value={r.unitFmv}
                           onChange={(e) => updateRow(r.id, { unitFmv: num(e.target.value) })}
@@ -459,7 +492,7 @@ export default function SurplusForm({ locations, menu, tax, groupName, marginalR
           )}
 
           <div className="ticket-total">
-            <span>Deduction tonight</span>
+            <span>Deduction today</span>
             <output className="total-figure" aria-live="polite">{usd.format(summary?.totalDeduction ?? 0)}</output>
           </div>
 
