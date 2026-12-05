@@ -28,11 +28,12 @@ import type {
   UnassignedJob,
 } from "./types.ts";
 import { DEFAULT_OSRM_URL, buildMatrix, haversineMatrix, routeGeometry, sleep } from "./osrm.ts";
+import { fetchTrafficSlices, withTraffic, type TrafficProvider } from "./traffic.ts";
 
 export interface RoutingOptions {
   pickupServiceMinutes?: number; // time on site to load
   dropoffServiceMinutes?: number; // time on site to unload + sign receipt
-  trafficFactor?: number; // OSRM durations are free-flow; pad for SF traffic
+  trafficFactor?: number; // OSRM durations are free-flow; pad for SF traffic (unused when `traffic` succeeds)
   returnToStart?: boolean; // closed routes (trucks) vs open routes (couriers)
   unassignedPenalty?: number; // $ cost of leaving a batch unrouted
   iterations?: number;
@@ -42,9 +43,24 @@ export interface RoutingOptions {
   osrmUrl?: string;
   matrix?: Matrix; // pass a cached matrix to skip the network
   offline?: boolean; // straight-line estimates instead of OSRM (tests, no-network fallback)
+  /**
+   * Live traffic: travel times from Google Routes or TomTom at several departure times
+   * across the shifts, so each leg costs what it takes when the vehicle leaves.
+   * Falls back to OSRM × trafficFactor (and sets plan.trafficError) if the provider fails.
+   */
+  traffic?: TrafficRequest;
 }
 
-const DEFAULTS: Required<Omit<RoutingOptions, "matrix" | "offline">> = {
+export interface TrafficRequest {
+  provider: TrafficProvider;
+  apiKey: string;
+  serviceDate: string; // YYYY-MM-DD, SF local; vehicle shifts and windows are times on this date
+  stepMin?: number; // spacing between departure samples (default 60; at most 12 samples)
+  fetch?: typeof fetch; // injectable for tests
+  now?: Date;
+}
+
+const DEFAULTS: Required<Omit<RoutingOptions, "matrix" | "offline" | "traffic">> = {
   pickupServiceMinutes: 10,
   dropoffServiceMinutes: 10,
   trafficFactor: 1.2,
@@ -56,7 +72,7 @@ const DEFAULTS: Required<Omit<RoutingOptions, "matrix" | "offline">> = {
   geometry: true,
   osrmUrl: DEFAULT_OSRM_URL,
 };
-type Opts = typeof DEFAULTS & { matrix?: Matrix; offline?: boolean };
+type Opts = typeof DEFAULTS & { matrix?: Matrix; offline?: boolean; traffic?: TrafficRequest };
 
 const ROUTE_COLORS = ["#2563eb", "#dc2626", "#059669", "#d97706", "#7c3aed", "#db2777", "#0891b2", "#4d7c0f"];
 
@@ -70,9 +86,27 @@ export async function planRoutes(input: RoutingInput, options: RoutingOptions = 
   if (matrix) assertMatrixMatches(matrix, model.coords);
   else if (options.offline) matrix = haversineMatrix(model.coords);
   else matrix = await buildMatrix(model.coords, { baseUrl: opts.osrmUrl });
+  let trafficError: string | undefined;
+  if (options.traffic && !options.offline && !matrix.traffic && model.V > 0) {
+    try {
+      matrix = withTraffic(matrix, await fetchTrafficSlices(model.coords, { ...options.traffic, ...trafficSpan(model, options.traffic.stepMin) }));
+    } catch (err) {
+      trafficError = (err as Error).message;
+    }
+  }
   const plan = solve(model, matrix, opts);
+  if (trafficError) plan.trafficError = trafficError;
   if (opts.geometry && !options.offline) await attachGeometry(plan, opts.osrmUrl);
   return plan;
+}
+
+/** Departures to sample: from the earliest shift start to the latest time anything can still be on the road. */
+function trafficSpan(model: Model, stepMin = 60) {
+  const fromMin = Math.min(...model.shiftStart);
+  const toMin = Math.max(fromMin, Math.min(Math.max(...model.shiftEnd), Math.max(...model.nodes.map((n) => n.close).filter(Number.isFinite))));
+  // Never more than 12 samples: widen the step instead.
+  const step = Math.max(stepMin, Math.ceil((toMin - fromMin) / 11 / 15) * 15);
+  return { fromMin, toMin, stepMin: step };
 }
 
 /** Synchronous solve against a matrix you already have (tests, cached demos). */
@@ -249,6 +283,11 @@ class Solver {
   readonly N: number;
   readonly tmin: Float64Array;
   readonly tmiles: Float64Array;
+  // Time-dependent travel minutes (live traffic), [slice][from][to] flattened; empty when free-flow.
+  private tsl: Float64Array = new Float64Array(0);
+  private tK = 0;
+  private tStart = 0;
+  private tStep = 60;
   private pickStamp: Int32Array;
   private pickDepart: Float64Array;
   private stamp = 0;
@@ -269,9 +308,39 @@ class Solver {
         this.tmiles[a * N + b] = ca === cb ? 0 : matrix.miles[ca][cb];
       }
     }
+    if (matrix.traffic) {
+      const tr = matrix.traffic;
+      this.tK = tr.minutes.length;
+      this.tStart = tr.startMin;
+      this.tStep = tr.stepMin;
+      this.tsl = new Float64Array(this.tK * N * N);
+      for (let k = 0; k < this.tK; k++) {
+        for (let a = 0; a < N; a++) {
+          for (let b = 0; b < N; b++) {
+            const ca = m.nodes[a].coord;
+            const cb = m.nodes[b].coord;
+            this.tsl[k * N * N + a * N + b] = ca === cb ? 0 : tr.minutes[k][ca][cb];
+          }
+        }
+      }
+    }
     this.pickStamp = new Int32Array(m.J);
     this.pickDepart = new Float64Array(m.J);
     this.rngState = opts.seed >>> 0 || 1;
+  }
+
+  /** Minutes from node a to node b leaving at time t (traffic-aware when slices exist). */
+  tt(a: number, b: number, t: number): number {
+    const N = this.N;
+    if (this.tK === 0) return this.tmin[a * N + b];
+    const x = (t - this.tStart) / this.tStep;
+    const NN = N * N;
+    if (x <= 0) return this.tsl[a * N + b];
+    if (x >= this.tK - 1) return this.tsl[(this.tK - 1) * NN + a * N + b];
+    const i = x | 0;
+    const f = x - i;
+    const o = i * NN + a * N + b;
+    return this.tsl[o] * (1 - f) + this.tsl[o + NN] * f;
   }
 
   rng(): number {
@@ -302,7 +371,10 @@ class Solver {
     let cold = 0;
     const stamp = ++this.stamp;
     // Leave as late as possible so the first stop isn't spent waiting.
-    let t = Math.max(m.shiftStart[v], m.nodes[seq[0]].open - this.tmin[v * N + seq[0]]);
+    const open0 = m.nodes[seq[0]].open;
+    let lead = this.tt(v, seq[0], open0);
+    lead = this.tt(v, seq[0], open0 - lead); // traffic at the time we'd actually leave
+    let t = Math.max(m.shiftStart[v], open0 - lead);
     const t0 = t;
     let miles = 0;
     let load = 0;
@@ -311,7 +383,7 @@ class Solver {
     let pos = v;
     for (const node of seq) {
       const nd = m.nodes[node];
-      const tt = this.tmin[pos * N + node];
+      const tt = this.tt(pos, node, t);
       if (!(tt < Infinity)) return Infinity;
       t += tt;
       miles += this.tmiles[pos * N + node];
@@ -343,7 +415,7 @@ class Solver {
       pos = node;
     }
     if (this.opts.returnToStart) {
-      t += this.tmin[pos * N + v];
+      t += this.tt(pos, v, t);
       miles += this.tmiles[pos * N + v];
     }
     if (t > m.shiftEnd[v]) return Infinity;
@@ -555,7 +627,7 @@ class Solver {
       }
       return "No vehicle is allowed to deliver to this receiver";
     }
-    const direct = this.tmin[p * N + d];
+    const direct = this.tt(p, d, m.nodes[p].open + m.nodes[p].service);
     const earliest = m.nodes[p].open + m.nodes[p].service + direct;
     if (earliest > drop.close) {
       return `Earliest possible arrival ${formatTime(earliest)} is after ${drop.site?.name} stops receiving at ${formatTime(drop.close)}`;
@@ -650,6 +722,9 @@ function solve(model: Model, matrix: Matrix, opts: Opts): RoutePlan {
   return {
     generatedAt: new Date().toISOString(),
     matrixSource: matrix.source,
+    traffic: matrix.traffic
+      ? { provider: matrix.traffic.provider, fetchedAt: matrix.traffic.fetchedAt, samples: matrix.traffic.minutes.length, stepMin: matrix.traffic.stepMin }
+      : null,
     routes,
     unassigned,
     totals: {

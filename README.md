@@ -47,6 +47,18 @@ using OpenStreetMap road times from OSRM. Constraints: weight, trunk volume, coo
 capacity, stop limits, time windows, temperature, food-safety ride time, shifts.
 `lib/manifest.ts` gives the supplier's view: pickups per site, one packet per carrier, GeoJSON.
 
+### Live traffic
+OSRM times are free-flow, so without traffic data the router pads them by `trafficFactor` (1.2).
+Pass `traffic: { provider: "google" | "tomtom", apiKey, serviceDate }` to `planRoutes` (or
+`--traffic google|tomtom` to `npm run plan`, with `GOOGLE_MAPS_API_KEY` / `TOMTOM_API_KEY` set) and
+`lib/traffic.ts` fetches traffic-aware travel-time matrices at departure times spaced across the
+shifts (default hourly, at most 12). The solver charges every leg the interpolated time for the
+minute the vehicle actually leaves, so it avoids putting slow crosstown legs in the rush and
+re-checks time windows and food-safety ride limits under real conditions. Departures already in
+the past use current ("now") traffic. If the provider fails, the plan falls back to free-flow ×
+`trafficFactor` and says why in `plan.trafficError`; `plan.traffic` records what was used.
+Cost: each sample is N² matrix elements (N = vehicles + 2 × batches), billed by the provider.
+
 ## Drivers (gig model)
 `lib/drivers.ts`: independent drivers go online with their trunk space and equipment;
 `dispatch()` turns routes into offers with upfront pay; declines/expiries re-offer only the
@@ -67,7 +79,8 @@ Base44 setup (function, entities, driver-app prompt): `base44/README.md`.
 npm test                                   # all tests (offline)
 npm run typecheck
 npm run plan -- --records records.json [--drivers drivers.json]
-npm run build:base44                       # → base44/dist/direkt-dispatch.js
+npm run plan -- --records records.json --traffic google   # live traffic (GOOGLE_MAPS_API_KEY)
+npm run build:base44                       # → base44/shared/ (backend bundle) + base44/web/ (JSX map)
 ```
 
 ## Dispatch map
@@ -80,14 +93,17 @@ A receiver counts as a pantry when its site has `receiverType: "pantry"`, or whe
 `components/dispatch/DispatchMap.tsx` draws it with react-leaflet. Clicking a route or its legend
 entry highlights it, and clicking a pin lists that site's stops (ETA, vehicle, lbs, temperature, batch).
 
+Leaflet breaks under server rendering, so pages never import `DispatchMap.tsx` directly:
 ```tsx
-// Next.js: Leaflet breaks under server rendering, so use the dynamic(..., { ssr: false }) wrapper
+// Next.js: dynamic(..., { ssr: false }) wrapper
 import DispatchMap from "@/components/dispatch/DispatchMap.next";
 
-// Base44 / Vite (client-only already): import the component directly
-import DispatchMap from "./components/dispatch/DispatchMap";
+// Base44 (TanStack Start server-renders; React Router apps too) or any other React app:
+// loads the map only after mount. Base44 JSX copies: base44/web/components/dispatch/.
+import DispatchMap from "@/components/dispatch/DispatchMapClient";
 
-<DispatchMap view={buildDispatchView(plan, input.sites)} height={560} />
+<DispatchMap view={view} height={560} />   // view = buildDispatchView(plan, sites), or the
+                                           // direkt-dispatch function's "dispatchView" action
 ```
 The host app needs `leaflet`, `react-leaflet` (v4 on React 18, v5 on React 19), `react` and `react-dom`.
 `npm run plan` also writes `out/dispatch.json`, a ready-made view for building the UI against.
