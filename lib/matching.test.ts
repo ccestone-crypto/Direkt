@@ -147,7 +147,7 @@ test("matched batches hand off to the router as feasible jobs", () => {
     assert.ok(parseTime(j.pickupWindow.start) <= parseTime(j.pickupWindow.end));
     assert.ok(parseTime(j.dropoffWindow.start) <= parseTime(j.dropoffWindow.end));
   }
-  const sample: RoutingInput = read("data/sf-routing-sample.json");
+  const sample: RoutingInput = read("tests/fixtures/routing-input.json");
   const input: RoutingInput = {
     sites: toRoutingSites([homey], receivers),
     vehicles: sample.vehicles,

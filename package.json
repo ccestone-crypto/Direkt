@@ -9,9 +9,10 @@
   },
   "scripts": {
     "test": "node --test \"lib/**/*.test.ts\" \"tests/**/*.test.ts\"",
-    "routing:demo": "node scripts/demo-routing.ts",
-    "routing:offline": "node scripts/demo-routing.ts --offline",
     "fetch:restaurants": "node scripts/fetch-restaurants.ts",
+    "plan": "node scripts/plan-routes.ts",
+    "fetch:receivers": "node scripts/fetch-receiver-candidates.ts",
+    "build:base44": "esbuild base44/src/direkt-dispatch.ts --bundle --format=esm --platform=neutral --target=es2022 --outfile=base44/shared/direkt-dispatch.js && esbuild components/dispatch/DispatchMap.tsx --bundle --format=esm --target=es2020 --jsx=preserve --external:react --external:react-leaflet --external:leaflet --external:leaflet/dist/leaflet.css --outfile=base44/web/components/dispatch/DispatchMap.jsx && esbuild components/dispatch/DispatchMapClient.tsx --format=esm --target=es2020 --jsx=preserve --outfile=base44/web/components/dispatch/DispatchMapClient.jsx",
     "typecheck": "tsc -p . && tsc -p components",
     "dev": "next dev",
     "build": "next build",
@@ -30,26 +31,7 @@
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "esbuild": "^0.24.2",
     "typescript": "^7.0.2"
-  },
-  "peerDependencies": {
-    "leaflet": "^1.9.0",
-    "react": ">=18",
-    "react-dom": ">=18",
-    "react-leaflet": "^4.2.1 || ^5.0.0"
-  },
-  "peerDependenciesMeta": {
-    "leaflet": {
-      "optional": true
-    },
-    "react": {
-      "optional": true
-    },
-    "react-dom": {
-      "optional": true
-    },
-    "react-leaflet": {
-      "optional": true
-    }
   }
 }

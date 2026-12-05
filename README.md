@@ -45,7 +45,7 @@ monthly records, so many of them have to do this anyway.
 | 4. Routing | Pickup and delivery with time windows over a mixed fleet | `lib/routing.ts` | Done |
 | 5. Dispatch map | Colored pins per site, route lines, stop details | `components/dispatch` | Done |
 | 6. Integration | Logging surplus runs matching, then routing, then updates the map | | Next |
-| 7. Record and CFO view | Printable donation record, Form 8283 support, SB 1383 table, annual rollup | | To do |
+| 7. Record and CFO view | Printable donation record, Form 8283 rows and statements, SB 1383 table, CFO projection; PDF and CSV downloads | `app/record`, `app/cfo`, `lib/records.ts` | Done |
 
 ## Quick start
 
@@ -63,8 +63,11 @@ Demos from the command line:
 ```sh
 npm run matching:demo    # restaurant scenario: 5 batches donated, 2 croissants composted
 node scripts/demo-matching.ts grocery --why   # grocery scenario: produce to the food bank, free pickup
-npm run routing:demo     # live OSRM run → out/map.html, manifest.csv, carrier-packets.txt
-npm run routing:offline  # same, with straight-line estimates instead of the network
+npm run plan -- --records records.json [--drivers drivers.json] [--offline]
+                         # routes from real records → out/plan.json, manifest.csv, dispatch.json
+npm run plan -- --records records.json --traffic google   # live traffic (GOOGLE_MAPS_API_KEY or TOMTOM_API_KEY)
+npm run build:base44     # Base44 backend bundle (base44/shared/) + JSX dispatch map (base44/web/)
+node scripts/make-demo-history.ts        # regenerate the synthetic donation history for /record and /cfo
 npm run fetch:restaurants -- --demo 40   # refresh restaurant data from DataSF
 ```
 
@@ -79,6 +82,8 @@ On `/restaurant`:
 4. Switch to **Safeway Inc #909** under the grocery account. The item list changes to grocery
    products (including frozen), the pickup time defaults to a 10 am morning pull, and the
    totals use the grocery account's tax profile.
+
+Then open `/record` for the donation records and year-end packet, and `/cfo` for the annual projection.
 
 ## Tax rules
 
@@ -145,6 +150,32 @@ times from OSRM. `lib/manifest.ts` turns a plan into the supplier's view: pickup
 one packet per carrier (CSV and printable text), and GeoJSON for the map.
 
 The lib files have no dependencies and also run in Deno (Base44 backend functions).
+Constraints: weight, trunk volume, cooler and hot-bag capacity, stop limits, time windows,
+temperature, food-safety ride time and shifts. `lib/adapters.ts` builds routing input from real
+records for a service date and reports anything it can't route truthfully (closed receiver,
+unsafe donor, outside SF) instead of guessing. A self-hosted OSRM can build a citywide matrix in
+one request: pass `osrmUrl` and `osrmMaxTableSize`.
+
+### Live traffic
+
+OSRM times are free-flow, so without traffic data the router pads them by `trafficFactor` (1.2).
+Pass `traffic: { provider: "google" | "tomtom", apiKey, serviceDate }` to `planRoutes` and
+`lib/traffic.ts` fetches traffic-aware travel-time matrices at departure times spaced across the
+shifts (hourly by default, at most 12). The solver charges every leg the interpolated time for
+the minute the vehicle actually leaves, and re-checks time windows and food-safety ride limits
+under those conditions. Departures already in the past use current traffic. If the provider
+fails, the plan falls back to free-flow × `trafficFactor` and says why in `plan.trafficError`.
+Cost: each sample is N² matrix elements (N = vehicles + 2 × batches), billed by the provider.
+
+### Drivers, orders and forecasting
+
+- `lib/drivers.ts`: gig and volunteer drivers go online with their trunk space and equipment;
+  `dispatch()` turns routes into offers with upfront pay and re-offers only what a decline or
+  expiry affects. `lib/orders.ts` adds the three-party handoff: the restaurant verifies the
+  driver's pickup code and the driver enters the receiver's PIN.
+- `lib/forecast.ts` and `lib/calendar.ts`: surplus forecasts per location with holidays and
+  events, capacity planning and a year-end deduction outlook. `lib/volunteer.ts`: volunteer
+  hour logs with receiver sign-off.
 
 ## Dispatch map
 
@@ -158,35 +189,70 @@ straight-line estimate). A receiver counts as a pantry when its site has
 legend entry highlights it, and clicking a pin lists that site's stops (ETA, vehicle, lbs,
 temperature, batch).
 
+Leaflet breaks under server rendering, so pages never import `DispatchMap.tsx` directly:
+
 ```tsx
-// Next.js: Leaflet breaks under server rendering, so use the dynamic(..., { ssr: false }) wrapper
+// Next.js: dynamic(..., { ssr: false }) wrapper
 import DispatchMap from "@/components/dispatch/DispatchMap.next";
 
-// Base44 / Vite (client-only already): import the component directly
-import DispatchMap from "./components/dispatch/DispatchMap";
+// Base44 (its default TanStack Start apps server-render) or any other React app:
+// loads the map only after mount. JSX copies for Base44: base44/web/components/dispatch/.
+import DispatchMap from "@/components/dispatch/DispatchMapClient";
 
 <DispatchMap view={buildDispatchView(plan, input.sites)} height={560} />
 ```
 
 The host app needs `leaflet`, `react-leaflet` (v4 on React 18, v5 on React 19), `react` and
-`react-dom`. `npm run routing:demo` also writes `out/dispatch.json`, a ready-made view for
-building the UI against.
+`react-dom`. `npm run plan` also writes `out/dispatch.json`, a ready-made view for building the UI against.
+
+## Donation records and CFO view
+
+`lib/records.ts` builds everything from completed donations; the pages and CSVs use the same numbers.
+
+- `/record/<id>`: printable record per donation: donor, receiver, items, weight, FMV, basis,
+  deduction, transfer times and temperatures, proof of handoff and delivery when an order exists,
+  the receiver's acknowledgment (26 CFR §1.170A-4A(b)(4), IRC §170(f)(8)) and the donor's FDCA
+  certification, plus the donation's Form 8283 row and that month's SB 1383 table.
+- `/record/annual?year=`: the year-end packet: whether Form 8283 is required ($500 or, for
+  widely held C corps, $5,000, measured as deduction minus COGS), one Section A row per
+  contribution, the column (h) reduction statement and the Form 1120 line 19 statement, the
+  California basis-only deduction, and the SB 1383 monthly tables. Every page saves as a PDF
+  from the print dialog, and `/record/export/*.csv` has the same data as CSV.
+- `/cfo`: projected annual deduction across the group's locations, a bar per location, the 15%
+  limit and federal plus California tax savings.
+- Nothing here is filed automatically: Form 8283 goes with the tax return, and SB 1383 records are
+  kept on site for San Francisco to request. `lib/filing.ts` spells out where each part goes.
+
+## Base44
+
+Base44 is the target frontend. `base44/functions/direkt-dispatch/entry.ts` is the backend function
+(sign-in check, secrets) and imports `base44/shared/direkt-dispatch.js`, which `npm run build:base44`
+bundles from `base44/src/direkt-dispatch.ts` and `lib/`. One `POST { action, ... }` endpoint covers
+dispatch, orders, forecasting, volunteers and the Step 7 records. Setup, entities and app prompts:
+`base44/README.md`.
 
 ## Project layout
 
 | Path | What it holds |
 |---|---|
 | `app/restaurant/` | Surplus entry screen (Next.js) |
+| `app/record/`, `app/cfo/` | Donation records, annual packet, CSV exports, CFO view |
+| `base44/` | Base44 backend function, its bundle and JSX components |
 | `components/dispatch/` | Dispatch map (react-leaflet) |
 | `lib/deduction.ts` | Deduction formula, safe harbor, 15% cap and carryforward, disclaimer |
 | `lib/surplus.ts` | Deduction per item, food-safety holds, totals and cap room for one entry |
 | `lib/matching.ts` | Batches, hard filters, scoring, compost fallback, hand-off to routing |
 | `lib/routing.ts`, `lib/osrm.ts` | PDPTW solver and OSRM road times |
 | `lib/dispatch.ts`, `lib/manifest.ts` | Map view and carrier manifests |
+| `lib/traffic.ts` | Traffic-aware travel times (Google Routes, TomTom) |
+| `lib/drivers.ts`, `lib/orders.ts`, `lib/volunteer.ts` | Driver offers and pay, three-party handoff, volunteer hours |
+| `lib/forecast.ts`, `lib/calendar.ts` | Surplus forecasts and year-end outlook |
+| `lib/adapters.ts`, `lib/contracts.ts`, `lib/sources/` | Real records → routing input; DataSF, geocoding |
+| `lib/records.ts`, `lib/filing.ts` | Donation records, Form 8283, SB 1383, CFO projection, filing guide |
 | `lib/types.ts` | Shared data model for every track |
 | `lib/store.ts` | Logged entries in the browser (stand-in for a database) |
 | `lib/demo.ts` | Loads the demo seed data for the app |
-| `scripts/` | DataSF fetch, matching demo, routing demo |
+| `scripts/` | DataSF fetch, matching demo, route planning, demo history |
 | `tests/`, `lib/*.test.ts` | Unit tests (`npm test`) |
 | `data/` | Seed data, described below |
 
@@ -202,7 +268,9 @@ building the UI against.
 | `receivers.json` | 13 SF meal programs, shelters and the food bank, plus ExtraFood as a carrier | Real names and addresses; hours, capacity, fees and rules are demo values |
 | `scenario-tonight.json` | Saturday close at Homey Kitchen, for the matching demo | Synthetic |
 | `scenario-grocery.json` | Monday morning pull at Safeway #909 | Synthetic |
-| `sf-routing-sample.json` | Routing demo: suppliers, receivers, vehicles, jobs | Mixed; see the file's note |
+| `history.json` | Three months of donations for the demo group, used by `/record` and `/cfo` | Synthetic; fictional receivers; every page is stamped "demo" |
+| `receiver-candidates.json` | SF charitable feeding operations from DPH permits | Real locations; hours and rules unverified |
+| `tests/fixtures/routing-input.json` | Routing test input | Synthetic, tests only |
 
 Notes on the DataSF data:
 
@@ -236,9 +304,8 @@ before going live.
 
 ## Roadmap
 
-POS and inventory integrations for real prices and costs, a CPA export with Form 8283
-support, multi-state compliance, and day-ahead surplus forecasting so receivers know
-what's coming.
+POS and inventory integrations for real prices and costs, real donation history and
+EINs in place of the demo data, e-signature for receiver acknowledgments, and multi-state compliance.
 
 ## Sources
 
@@ -246,6 +313,8 @@ what's coming.
 - One Big Beautiful Bill Act, P.L. 119-21 (2026 floors)
 - Bill Emerson Good Samaritan Food Donation Act and the Food Donation Improvement Act (liability protection)
 - FDA Food Code (cold holding at 41°F or below, hot holding at 135°F or above)
-- California SB 1383 and [SF Environment's SB 1383 page](https://sfenvironment.org/SB-1383)
+- [Form 8283 instructions](https://www.irs.gov/instructions/i8283) (Rev. 12/2025), Form 1120 instructions (line 19), 26 C.F.R. §1.170A-13
+- FTB Form 100 instructions, line 14 (California corporate charitable deduction)
+- California SB 1383 (14 CCR §18982, §18991.3, §18991.4) and [SF Environment's SB 1383 page](https://sfenvironment.org/SB-1383)
 - [DataSF](https://data.sf.gov) Registered Business Locations and Health Inspections
 - [ReFED](https://refed.org) surplus food estimates

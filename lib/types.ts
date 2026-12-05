@@ -180,10 +180,11 @@ export interface Job {
   pickupWindow: TimeWindow; // when the kitchen can hand it over
   dropoffWindow: TimeWindow; // when the receiver can accept it
   maxRideMinutes?: number; // max time in the vehicle (food safety)
+  cuFt?: number; // volume, for trunk-space limits (omit to skip the volume check)
   priority?: number; // weights the penalty for leaving it unrouted (default 1)
 }
 
-export type VehicleType = "volunteer_car" | "reefer_van" | "receiver_van" | "cargo_bike";
+export type VehicleType = "gig_car" | "volunteer_car" | "reefer_van" | "receiver_van" | "cargo_bike";
 
 export interface Vehicle {
   id: string;
@@ -193,7 +194,10 @@ export interface Vehicle {
   start: LatLng & { label: string };
   shift: TimeWindow;
   capacityLbs: number;
+  capacityCuFt?: number; // trunk / cargo volume
   canCarry: { hot: boolean; cold: boolean };
+  tempCapacityLbs?: { hot?: number; cold?: number }; // e.g. cooler / hot-bag limits; omit = no extra limit
+  maxStops?: number; // keep offers short enough that drivers accept them
   costPerMile: number;
   costPerHour: number;
   fixedCost: number; // dispatch fee if the vehicle is used at all
@@ -212,6 +216,16 @@ export interface Matrix {
   minutes: number[][];
   miles: number[][];
   source: "osrm" | "haversine" | "cached";
+  traffic?: TrafficSlices; // time-dependent travel times; when present the solver uses these instead of `minutes`
+}
+
+/** Traffic-aware travel minutes sampled at departures startMin, startMin+stepMin, … (minutes after local midnight). */
+export interface TrafficSlices {
+  provider: "google" | "tomtom";
+  startMin: number;
+  stepMin: number;
+  minutes: number[][][]; // [slice][from][to], same order as Matrix.coords
+  fetchedAt: string; // ISO time the provider was asked
 }
 
 export interface PlannedStop {
@@ -258,6 +272,7 @@ export interface PlannedRoute {
   costUsd: number;
   peakLoadLbs: number;
   capacityLbs: number;
+  capacityCuFt?: number;
   geometry?: LineString;
   geometrySource?: "osrm" | "straight-line";
 }
@@ -276,6 +291,9 @@ export interface UnassignedJob {
 export interface RoutePlan {
   generatedAt: string;
   matrixSource: Matrix["source"];
+  /** Live/predicted traffic used for travel times, or null if times are free-flow × trafficFactor. */
+  traffic: { provider: TrafficSlices["provider"]; fetchedAt: string; samples: number; stepMin: number } | null;
+  trafficError?: string; // why traffic was requested but not used (key missing, provider error)
   routes: PlannedRoute[];
   unassigned: UnassignedJob[];
   totals: {

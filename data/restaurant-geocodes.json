@@ -1,0 +1,261 @@
+{
+ "meta": {
+  "generatedAt": "2026-12-05T22:07:50.017Z",
+  "source": "OpenStreetMap Nominatim (© OpenStreetMap contributors, ODbL)",
+  "notes": "Coordinates for restaurants that DataSF publishes without a location. Check notFound entries by hand."
+ },
+ "geocodes": {
+  "0162485-01-001-0162485": {
+   "lat": 37.8100088,
+   "lng": -122.4104814,
+   "query": "Pier 39, San Francisco, CA 94133",
+   "displayName": "Pier 39, North Beach, San Francisco, California, United States"
+  },
+  "0945400-01-001-0945400": {
+   "lat": 37.8001806,
+   "lng": -122.438104,
+   "query": "3339 Steiner St, San Francisco, CA 94123",
+   "displayName": "3337;3339, Steiner Street, Cow Hollow, Marina District, San Francisco, California, 94123, United States"
+  },
+  "1140030-03-171-1058595": {
+   "lat": 37.7955487,
+   "lng": -122.3934746,
+   "query": "1 Ferry Bldg, San Francisco, CA 94111",
+   "displayName": "San Francisco Ferry Building, 1, The Embarcadero, Financial District, San Francisco, California, 94111, United States"
+  },
+  "0201870-01-001-0201870": {
+   "lat": 37.8099539,
+   "lng": -122.4122032,
+   "query": "Pier 41, San Francisco, CA 94133",
+   "displayName": "Pier 41, The Embarcadero, Fisherman's Wharf, North Beach, San Francisco, California, 94133, United States"
+  },
+  "0027895-01-001-0027895": {
+   "lat": 37.8088094,
+   "lng": -122.410088,
+   "query": "Pier 39 204, San Francisco, CA 94133",
+   "displayName": "Pier 39, North Beach, San Francisco, California, 94133, United States"
+  },
+  "0353749-01-001-0353749": {
+   "lat": 37.8088094,
+   "lng": -122.410088,
+   "query": "Pier 39 D03, San Francisco, CA 94133",
+   "displayName": "Pier 39, North Beach, San Francisco, California, 94133, United States"
+  },
+  "1278446-05-211-0044933": {
+   "lat": 37.7912735,
+   "lng": -122.4323892,
+   "query": "2200 Webster St Ste 310, San Francisco, CA 94115",
+   "displayName": "Frank L.A. Gerbode Research Building, 2200, Webster Street, Pacific Heights, San Francisco, California, 94115, United States"
+  },
+  "1396855-08-251-1173266": {
+   "lat": 37.790594,
+   "lng": -122.4321672,
+   "query": "2100 Webster St Ste 108, San Francisco, CA 94115",
+   "displayName": "Pacific Professional Building, 2100, Webster Street, Japantown, Pacific Heights, San Francisco, California, 94115, United States"
+  },
+  "1367470-08-241-0044933": {
+   "lat": 37.7775866,
+   "lng": -122.389702,
+   "query": "24 Willie Mays Plz # # 5319, San Francisco, CA 94107",
+   "displayName": "Saint Francis Health Center, 24, Willie Mays Plaza, South Beach, Mission Bay, San Francisco, California, 94107, United States"
+  },
+  "1367468-08-241-0044933": {
+   "lat": 37.7775866,
+   "lng": -122.389702,
+   "query": "24 Willie Mays Plz # # Sect, San Francisco, CA 94107",
+   "displayName": "Saint Francis Health Center, 24, Willie Mays Plaza, South Beach, Mission Bay, San Francisco, California, 94107, United States"
+  },
+  "0365235-01-001-0365235": {
+   "lat": 37.7954101,
+   "lng": -122.3924283,
+   "query": "0000 Ferry Building E-3a, San Francisco, CA 94105",
+   "displayName": "Ferry Plaza, Financial District, San Francisco, California, 94111, United States"
+  },
+  "1367469-08-241-0044933": {
+   "lat": 37.7775866,
+   "lng": -122.389702,
+   "query": "24 Willie Mays Plz # # Sect, San Francisco, CA 94107",
+   "displayName": "Saint Francis Health Center, 24, Willie Mays Plaza, South Beach, Mission Bay, San Francisco, California, 94107, United States"
+  },
+  "1020950-02-151-0914169": {
+   "lat": 37.7851349,
+   "lng": -122.4313563,
+   "query": "1581 Webster St #206, San Francisco, CA 94115",
+   "displayName": "On the Bridge, 1581, Webster Street, Japan Center, Western Addition, San Francisco, California, 95115, United States"
+  },
+  "1406826-12-251-1177380": {
+   "lat": 37.7289115,
+   "lng": -122.475687,
+   "query": "3251 20th Ave # #6501, San Francisco, CA 94132",
+   "displayName": "3251 20th Avenue, 20th Avenue, Parkside, San Francisco, California, 94312, United States"
+  }
+ },
+ "notFound": {
+  "1085241-07-161-0148344": {
+   "query": "Pier 45 Shed B, San Francisco, CA 94133"
+  },
+  "1332003-05-231-0399860": {
+   "query": "1581 Webster St 270, San Francisco, CA 94115"
+  },
+  "0403294-01-001-0403294": {
+   "query": "110 Hunter Point Shipyard, San Francisco, CA 94188"
+  },
+  "1196113-07-181-0395927": {
+   "query": "1 Mobile Caterers",
+   "reason": "No fixed street location (mobile or airport)"
+  },
+  "1204326-10-181-1023632": {
+   "query": "1 Mobile Caterers",
+   "reason": "No fixed street location (mobile or airport)"
+  },
+  "1196239-07-181-1090728": {
+   "query": "Space B.2.235 San Francisco Airport",
+   "reason": "No fixed street location (mobile or airport)"
+  },
+  "1236699-10-191-0473367": {
+   "query": "1 Mobile Caterers",
+   "reason": "No fixed street location (mobile or airport)"
+  },
+  "1202052-10-181-0372198": {
+   "query": "1 Mobile Caterers",
+   "reason": "No fixed street location (mobile or airport)"
+  },
+  "1193684-06-181-0489237": {
+   "query": "24 Willie Mays Pl Promenade Lvl Sec 121, San Francisco, CA 94107"
+  },
+  "1228965-07-191-0476976": {
+   "query": "1 Mobile Caterers",
+   "reason": "No fixed street location (mobile or airport)"
+  },
+  "1197184-08-181-1081928": {
+   "query": "1 Mobile Caterers",
+   "reason": "No fixed street location (mobile or airport)"
+  },
+  "1438643-12-261-1191306": {
+   "query": "Term W San Francisco International Airport",
+   "reason": "No fixed street location (mobile or airport)"
+  },
+  "1352181-02-241-1088567": {
+   "query": "Avenue N Treasure Island, San Francisco, CA 94130"
+  },
+  "1431640-09-261-1092283": {
+   "query": "Fort Mason Cultural Ctr, San Francisco, CA 94123"
+  },
+  "1308669-06-221-1063811": {
+   "query": "2 Mari Off The Grid Locations C370",
+   "reason": "No fixed street location (mobile or airport)"
+  },
+  "1230363-08-191-0483799": {
+   "query": "1 Mobile Caterers",
+   "reason": "No fixed street location (mobile or airport)"
+  },
+  "0459171-01-001-0459171": {
+   "query": "110 Hunters Point Shipyard Bldg 110, San Francisco, CA 94188"
+  },
+  "1394770-07-251-1164089": {
+   "query": "Sfo Terminal A Space I.3.018",
+   "reason": "No fixed street location (mobile or airport)"
+  },
+  "1392515-06-251-1171408": {
+   "query": "T1 Sfo T1 Harvey Milk Terminal 1 Gate B18 # B.2.29",
+   "reason": "No fixed street location (mobile or airport)"
+  },
+  "1023891-03-151-0450267": {
+   "query": "337 Seawall Lot Lnd 1-1, San Francisco, CA 94107"
+  },
+  "0327947-01-001-0327947": {
+   "query": "Pier 39 Beach & Embarcadero M210, San Francisco, CA 94133"
+  },
+  "1195686-07-181-1006096": {
+   "query": "1 Mobile Caterers",
+   "reason": "No fixed street location (mobile or airport)"
+  },
+  "1303716-04-221-1133094": {
+   "query": "Pier 39 P214a2.3.4, San Francisco, CA 94133"
+  },
+  "0389612-01-001-0389612": {
+   "query": "S.F Int'l Airport #1 & #3",
+   "reason": "No fixed street location (mobile or airport)"
+  },
+  "1284869-08-211-0441113": {
+   "query": "690 692 Mission St #, San Francisco, CA 94105",
+   "reason": "Low-confidence match, check by hand",
+   "candidate": {
+    "lat": 37.7913085,
+    "lng": -122.3956274,
+    "query": "690 692 Mission St #, San Francisco, CA 94105",
+    "displayName": "Mission Street, Financial District, San Francisco, California, 94105, United States"
+   }
+  },
+  "1270328-02-211-1121688": {
+   "query": "Gough Street Bldg, San Francisco, CA 94102",
+   "reason": "Low-confidence match, check by hand",
+   "candidate": {
+    "lat": 37.7753154,
+    "lng": -122.422984,
+    "query": "Gough Street Bldg, San Francisco, CA 94102",
+    "displayName": "211 Gough Street Professional Building, 211, Gough Street, Hayes Valley, Civic Center, Western Addition, San Francisco, California, 94143, United States"
+   }
+  },
+  "1438763-12-261-1163483": {
+   "query": "Pier, San Francisco, CA 94133",
+   "reason": "Low-confidence match, check by hand",
+   "candidate": {
+    "lat": 37.7895051,
+    "lng": -122.3877378,
+    "query": "Pier, San Francisco, CA 94133",
+    "displayName": "Pier 24, 94105, The Embarcadero, Rincon Hill, Financial District, San Francisco, California, 94105, United States"
+   }
+  },
+  "1349174-12-231-1153532": {
+   "query": "Pier The Embarcadero St, San Francisco, CA 94105",
+   "reason": "Low-confidence match, check by hand",
+   "candidate": {
+    "lat": 37.8090557,
+    "lng": -122.4189083,
+    "query": "Pier The Embarcadero St, San Francisco, CA 94105",
+    "displayName": "Al Scoma Way, Fisherman's Wharf, North Beach, San Francisco, California, 94133, United States"
+   }
+  },
+  "1342427-09-231-0450267": {
+   "query": "201 Steuart Ln, San Francisco, CA 94105",
+   "reason": "Low-confidence match, check by hand",
+   "candidate": {
+    "lat": 37.7918367,
+    "lng": -122.3914458,
+    "query": "201 Steuart Ln, San Francisco, CA 94105",
+    "displayName": "Steuart Lane, Financial District, San Francisco, California, 94105, United States"
+   }
+  },
+  "1251533-05-201-0186087": {
+   "query": "Fort Mason, San Francisco, CA 94123",
+   "reason": "Low-confidence match, check by hand",
+   "candidate": {
+    "lat": 37.8062813,
+    "lng": -122.4281207,
+    "query": "Fort Mason, San Francisco, CA 94123",
+    "displayName": "Fort Mason Beltline Tunnel, MacArthur Avenue, Marina District, San Francisco, California, 94123, United States"
+   }
+  },
+  "1179529-02-181-1083821": {
+   "query": "Irving Street St, San Francisco, CA 94122",
+   "reason": "Low-confidence match, check by hand",
+   "candidate": {
+    "lat": 37.7635852,
+    "lng": -122.4768417,
+    "query": "Irving Street St, San Francisco, CA 94122",
+    "displayName": "Irving Street, Inner Sunset, Richmond District, San Francisco, California, 94122, United States"
+   }
+  },
+  "1132913-01-171-1063811": {
+   "query": "110 Bldg Hunters Pt Shipyard, San Francisco, CA 94188",
+   "reason": "Low-confidence match, check by hand",
+   "candidate": {
+    "lat": 37.7879363,
+    "lng": -122.4075201,
+    "query": "110 Bldg Hunters Pt Shipyard, San Francisco, CA 94188",
+    "displayName": "San Francisco, California, United States"
+   }
+  }
+ }
+}

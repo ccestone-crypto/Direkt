@@ -4,9 +4,9 @@
 // `ssr: false` is only allowed inside a client component, hence "use client".
 
 import dynamic from "next/dynamic";
-import type { DispatchMapProps } from "./DispatchMap.tsx";
+import type { DispatchMapProps } from "./DispatchMap";
 
-const DispatchMap = dynamic<DispatchMapProps>(() => import("./DispatchMap.tsx"), {
+const DispatchMap = dynamic<DispatchMapProps>(() => import("./DispatchMap"), {
   ssr: false,
   loading: () => (
     <div style={{ height: 560, display: "grid", placeItems: "center", background: "#f3f4f6", color: "#555", borderRadius: 8 }}>

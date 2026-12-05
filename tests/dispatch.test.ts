@@ -6,7 +6,7 @@ import { haversineMatrix } from "../lib/osrm.ts";
 import { buildDispatchView, pinKind, PIN_STYLES } from "../lib/dispatch.ts";
 import type { RoutingInput } from "../lib/types.ts";
 
-const input: RoutingInput = JSON.parse(readFileSync(new URL("../data/sf-routing-sample.json", import.meta.url), "utf8"));
+const input: RoutingInput = JSON.parse(readFileSync(new URL("./fixtures/routing-input.json", import.meta.url), "utf8"));
 const plan = solveRoutes(input, haversineMatrix(routingCoords(input)), { timeLimitMs: 800 });
 const view = buildDispatchView(plan, input.sites);
 
