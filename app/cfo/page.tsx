@@ -1,13 +1,16 @@
 import type { Metadata } from "next";
 import { cfoProjection } from "@/lib/records";
-import { donor, group, history, locations, records } from "@/lib/records-data";
+import { exportFile, recordSetFor } from "@/lib/records-data";
+import AccountSwitch from "../record/AccountSwitch";
 import { DEDUCTION_DISCLAIMER } from "@/lib/deduction";
 import { usd } from "@/lib/format";
 import PrintButton from "../record/PrintButton";
 
 export const metadata: Metadata = { title: "CFO view | Direkt" };
 
-export default function CfoPage() {
+export default async function CfoPage({ searchParams }: { searchParams: Promise<{ account?: string }> }) {
+  const set = recordSetFor((await searchParams).account);
+  const { donor, history, locations, records, account: group } = set;
   const p = cfoProjection(records, history, donor, locations);
   const max = Math.max(...p.locations.map((l) => l.annualDeduction), 1);
   const n = p.locations.length;
@@ -15,6 +18,7 @@ export default function CfoPage() {
     <main className="doc-page">
       {p.demo && <p className="demo-banner">Demo data: projected from a synthetic donation history. Not a forecast for any real business.</p>}
       <h1 className="page-title">CFO view</h1>
+      <AccountSwitch current={set} path="/cfo" />
       <p className="lede">
         {group.name}: {p.period.days} days of donation history ({p.period.from} to {p.period.to}) scaled to a full year.
       </p>
@@ -94,7 +98,7 @@ export default function CfoPage() {
 
       <div className="doc-actions">
         <PrintButton />
-        <a className="btn btn-outline" href="/record/export/cfo-projection.csv">Download CSV</a>
+        <a className="btn btn-outline" href={`/record/export/${exportFile(set, "cfo-projection.csv")}`}>Download CSV</a>
       </div>
     </main>
   );

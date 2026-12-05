@@ -24,6 +24,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <Link href="/" className="wordmark">Direkt</Link>
           <nav aria-label="Main">
             <Link href="/restaurant" className="nav-link">Log surplus</Link>
+            <Link href="/dispatch" className="nav-link">Pickup plan</Link>
             <Link href="/record" className="nav-link">Records</Link>
             <Link href="/cfo" className="nav-link">CFO</Link>
           </nav>

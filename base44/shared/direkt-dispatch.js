@@ -4,6 +4,7 @@ var CATEGORIES = {
   cold_prepared: { label: "Cold prepared", tempControlled: true, prepared: true, dot: "#7A4FA3" },
   protein: { label: "Raw protein", tempControlled: true, prepared: false, dot: "#A8324F" },
   dairy: { label: "Dairy", tempControlled: true, prepared: false, dot: "#2C6DB3" },
+  frozen: { label: "Frozen", tempControlled: true, prepared: false, dot: "#5BA4C4" },
   produce: { label: "Produce", tempControlled: false, prepared: false, dot: "#3E8A4F" },
   bakery: { label: "Bakery", tempControlled: false, prepared: false, dot: "#C98E12" },
   packaged: { label: "Packaged", tempControlled: false, prepared: false, dot: "#6B7378" }
@@ -1329,7 +1330,7 @@ function csvCell(v) {
 
 // lib/dispatch.ts
 var PIN_STYLES = {
-  restaurant: { color: "#ea580c", label: "Restaurant", glyph: "R" },
+  restaurant: { color: "#ea580c", label: "Donor (restaurant or store)", glyph: "D" },
   receiver: { color: "#2563eb", label: "Receiver (meal program)", glyph: "M" },
   pantry: { color: "#16a34a", label: "Pantry / food bank", glyph: "P" }
 };
@@ -2162,6 +2163,7 @@ var DONOR_CERTIFICATION = [
   "The food complied with the Federal Food, Drug, and Cosmetic Act on the date of the contribution and for the 180 days before it."
 ];
 var FMV_METHOD = "Menu price charged for the same item at or near the date of contribution (POS)";
+var FMV_METHOD_GROCERY = "Shelf price charged for the same item at or near the date of contribution (POS)";
 function buildDonationRecord(d, ctx) {
   const loc = ctx.locations.find((l) => l.id === d.locationId);
   const rcv = ctx.receivers.find((r) => r.id === d.receiverId);
@@ -2197,7 +2199,8 @@ function buildDonationRecord(d, ctx) {
       excessOverBasis: sum2((l) => l.excessOverBasis)
     },
     basisMethod: d.safeHarbor ? "safe_harbor" : "actual",
-    fmvMethod: FMV_METHOD,
+    fmvMethod: ctx.donor.channel === "grocery" ? FMV_METHOD_GROCERY : FMV_METHOD,
+    howAcquired: ctx.donor.channel === "grocery" ? HOW_ACQUIRED_GROCERY : HOW_ACQUIRED,
     foodTypes: [...new Set(lines.map((l) => l.categoryLabel))],
     temperatures: { pickupF: d.pickupTempF, dropoffF: d.dropoffTempF },
     acknowledgment: { receivedBy: d.receivedBy, acknowledgedAt: d.acknowledgedAt, statement: DONEE_STATEMENT },
@@ -2301,6 +2304,7 @@ function sb1383Csv(rows) {
 }
 var money = (n) => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
 var HOW_ACQUIRED = "Purchase (ingredients bought and prepared as inventory for sale)";
+var HOW_ACQUIRED_GROCERY = "Purchase (bought as inventory for resale)";
 var FMV_METHOD_8283 = "Comparable sales: the donor's own selling price for the same item (IRC \xA7170(e)(3)(C)(v))";
 function describe(r) {
   return `Food inventory, ${r.totals.pounds} lbs: ${r.lines.map((l) => `${l.quantity} ${l.unit} ${l.name}`).join("; ")}. Apparently wholesome, fit for human consumption.`;
@@ -2314,7 +2318,7 @@ function form8283Annual(records, taxYear) {
     description: describe(r),
     date: r.date,
     dateAcquired: r.date,
-    howAcquired: HOW_ACQUIRED,
+    howAcquired: r.howAcquired,
     basis: r.totals.basis,
     fmv: r.totals.fmv,
     deduction: r.totals.deduction,

@@ -44,7 +44,7 @@ monthly records, so many of them have to do this anyway.
 | 3. Matching | Hard filters, dollar score, compost fallback with a reason | `lib/matching.ts` | Done |
 | 4. Routing | Pickup and delivery with time windows over a mixed fleet | `lib/routing.ts` | Done |
 | 5. Dispatch map | Colored pins per site, route lines, stop details | `components/dispatch` | Done |
-| 6. Integration | Logging surplus runs matching, then routing, then updates the map | | Next |
+| 6. Integration | Logging surplus runs matching, then routing, then updates the map | `lib/plan.ts`, `app/dispatch` | Done |
 | 7. Record and CFO view | Printable donation record, Form 8283 rows and statements, SB 1383 table, CFO projection; PDF and CSV downloads | `app/record`, `app/cfo`, `lib/records.ts` | Done |
 
 ## Quick start
@@ -67,7 +67,7 @@ npm run plan -- --records records.json [--drivers drivers.json] [--offline]
                          # routes from real records → out/plan.json, manifest.csv, dispatch.json
 npm run plan -- --records records.json --traffic google   # live traffic (GOOGLE_MAPS_API_KEY or TOMTOM_API_KEY)
 npm run build:base44     # Base44 backend bundle (base44/shared/) + JSX dispatch map (base44/web/)
-node scripts/make-demo-history.ts        # regenerate the synthetic donation history for /record and /cfo
+node scripts/make-demo-history.ts        # regenerate the synthetic donation histories for /record and /cfo
 npm run fetch:restaurants -- --demo 40   # refresh restaurant data from DataSF
 ```
 
@@ -83,7 +83,12 @@ On `/restaurant`:
    products (including frozen), the pickup time defaults to a 10 am morning pull, and the
    totals use the grocery account's tax profile.
 
-Then open `/record` for the donation records and year-end packet, and `/cfo` for the annual projection.
+5. Press **Log surplus**, then **See the pickup plan**. `/dispatch` matches everything logged
+   for that day, routes the vehicles and draws them on the map. With nothing logged, it shows
+   the two demo days (Saturday close at Homey Kitchen, Monday morning pull at Safeway #909).
+
+Then open `/record` for the donation records and year-end packet, and `/cfo` for the annual
+projection. Both switch between the restaurant group and the grocery account.
 
 ## Tax rules
 
@@ -141,6 +146,29 @@ so the batch earns no deduction.
 last 12 months can't send prepared food. That food is composted, not routed.
 
 `toRoutingJobs` and `toRoutingSites` hand donated batches to the router.
+
+## Pickup plan (Step 6)
+
+`lib/plan.ts` `planDay()` runs one service date end to end:
+
+1. **Matching** (`lib/matching.ts`) picks a receiver for every batch, account by account. Room a
+   receiver gives one account isn't offered again to the next.
+2. **Routing jobs** come from the matches (`toRoutingJobs`). Carrier hand-offs become booking
+   requests instead, and batches waiting for a receiver that opens on a later day (the food
+   bank on a weekend) are listed for that day's run.
+3. **Routing** (`solveRoutes`) puts the jobs on the demo fleet in `data/fleet.json`: volunteer
+   cars, a reefer van, St. Anthony's van and the food bank's truck for its free pickups.
+4. **Dispatch view** (`buildDispatchView`) turns the plan into map pins and route lines.
+
+`/dispatch` runs this in the browser on entries logged there, then asks the public OSRM server
+for street-following lines (dashed straight lines until they load).
+
+Why the matching path and not `lib/adapters.ts` `batchesFromEntry` + `buildRoutingInput`: by the
+time food reaches routing, something has to have chosen the receiver, and matching is what does
+that. It also knows what the adapter path doesn't: freezers, minimum weights, free pickups,
+carriers and spoil times. `buildRoutingInput` stays the entry point for `npm run plan`, which
+takes externally prepared records (receivers in the SF Environment / HSA shape and matches
+from elsewhere).
 
 ## Routing
 
@@ -220,6 +248,10 @@ The host app needs `leaflet`, `react-leaflet` (v4 on React 18, v5 on React 19), 
   from the print dialog, and `/record/export/*.csv` has the same data as CSV.
 - `/cfo`: projected annual deduction across the group's locations, a bar per location, the 15%
   limit and federal plus California tax savings.
+- Every page takes `?account=bay-grocers` for the grocery account (there's a switch at the top).
+  Grocery records value food at shelf price and list it as bought for resale; restaurant records
+  use menu price and ingredients prepared for sale. The grocery account's CSVs start with
+  `bay-grocers-`.
 - Nothing here is filed automatically: Form 8283 goes with the tax return, and SB 1383 records are
   kept on site for San Francisco to request. `lib/filing.ts` spells out where each part goes.
 
@@ -236,12 +268,14 @@ dispatch, orders, forecasting, volunteers and the Step 7 records. Setup, entitie
 | Path | What it holds |
 |---|---|
 | `app/restaurant/` | Surplus entry screen (Next.js) |
+| `app/dispatch/` | Pickup plan: matching, routes and map for one day |
 | `app/record/`, `app/cfo/` | Donation records, annual packet, CSV exports, CFO view |
 | `base44/` | Base44 backend function, its bundle and JSX components |
 | `components/dispatch/` | Dispatch map (react-leaflet) |
 | `lib/deduction.ts` | Deduction formula, safe harbor, 15% cap and carryforward, disclaimer |
 | `lib/surplus.ts` | Deduction per item, food-safety holds, totals and cap room for one entry |
 | `lib/matching.ts` | Batches, hard filters, scoring, compost fallback, hand-off to routing |
+| `lib/plan.ts` | Step 6: logged surplus → matching → routing → dispatch view for one day |
 | `lib/routing.ts`, `lib/osrm.ts` | PDPTW solver and OSRM road times |
 | `lib/dispatch.ts`, `lib/manifest.ts` | Map view and carrier manifests |
 | `lib/traffic.ts` | Traffic-aware travel times (Google Routes, TomTom) |
@@ -269,6 +303,8 @@ dispatch, orders, forecasting, volunteers and the Step 7 records. Setup, entitie
 | `scenario-tonight.json` | Saturday close at Homey Kitchen, for the matching demo | Synthetic |
 | `scenario-grocery.json` | Monday morning pull at Safeway #909 | Synthetic |
 | `history.json` | Three months of donations for the demo group, used by `/record` and `/cfo` | Synthetic; fictional receivers; every page is stamped "demo" |
+| `history-grocery.json` | Three months of morning pulls for the grocery account | Synthetic, same as above |
+| `fleet.json` | Vehicles for the pickup plan | Synthetic; receivers' vans named after real receivers |
 | `receiver-candidates.json` | SF charitable feeding operations from DPH permits | Real locations; hours and rules unverified |
 | `tests/fixtures/routing-input.json` | Routing test input | Synthetic, tests only |
 
@@ -296,6 +332,8 @@ before going live.
 - Matching scores each batch as its own trip. The router combines batches going the same
   way, but matching doesn't credit that yet.
 - Capacity is tracked per receiver for one day, not per delivery day.
+- The pickup plan routes one day at a time with straight-line travel estimates. Batches that
+  wait for a receiver's next opening aren't routed until that day's plan.
 - Carrier hand-offs are booking requests to send, not live bookings. ExtraFood's fee, hours
   and lead time are demo values; real carrier rules (service areas, free tiers) need each
   carrier's input.

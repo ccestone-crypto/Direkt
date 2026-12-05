@@ -8,7 +8,7 @@ import type { PlannedRoute, RoutePlan, Site, Temp, UnassignedJob } from "./types
 export type PinKind = "restaurant" | "receiver" | "pantry";
 
 export const PIN_STYLES: Record<PinKind, { color: string; label: string; glyph: string }> = {
-  restaurant: { color: "#ea580c", label: "Restaurant", glyph: "R" },
+  restaurant: { color: "#ea580c", label: "Donor (restaurant or store)", glyph: "D" },
   receiver: { color: "#2563eb", label: "Receiver (meal program)", glyph: "M" },
   pantry: { color: "#16a34a", label: "Pantry / food bank", glyph: "P" },
 };
