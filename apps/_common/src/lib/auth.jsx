@@ -2,6 +2,30 @@
 import { useEffect, useState } from "react";
 import { base44 } from "@/api/base44Client";
 
+const RETURN_KEY = "direkt.returnHash";
+
+/**
+ * Send the visitor to Base44's login. The return address carries no #/page: Base44 hands the token
+ * back as ?access_token=..., which the SDK only reads from the query string, so the page is kept in
+ * sessionStorage and restored by restoreAfterLogin().
+ */
+export function signIn() {
+  try {
+    sessionStorage.setItem(RETURN_KEY, window.location.hash);
+  } catch {}
+  base44.auth.redirectToLogin(window.location.origin + window.location.pathname);
+}
+
+/** Call once at startup: puts the visitor back on the page they signed in from. */
+export function restoreAfterLogin() {
+  try {
+    const hash = sessionStorage.getItem(RETURN_KEY);
+    if (hash == null) return;
+    sessionStorage.removeItem(RETURN_KEY);
+    if (hash && !window.location.hash) window.location.hash = hash;
+  } catch {}
+}
+
 export function AuthButton() {
   const [user, setUser] = useState(undefined); // undefined = checking, null = signed out
   useEffect(() => {
@@ -15,9 +39,9 @@ export function AuthButton() {
   return user ? (
     <span className="row small">
       <span className="muted">{user.email}</span>
-      <button className="btn btn-outline" onClick={() => base44.auth.logout(window.location.href)}>Sign out</button>
+      <button className="btn btn-outline" onClick={() => base44.auth.logout(window.location.origin + window.location.pathname)}>Sign out</button>
     </span>
   ) : (
-    <button className="btn btn-primary" onClick={() => base44.auth.redirectToLogin(window.location.href)}>Sign in</button>
+    <button className="btn btn-primary" onClick={signIn}>Sign in</button>
   );
 }

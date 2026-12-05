@@ -18,7 +18,9 @@ const getAppParams = () => {
 		appId: import.meta.env.VITE_BASE44_APP_ID,
 		token: getAccessToken(),
 		functionsVersion: import.meta.env.VITE_BASE44_FUNCTIONS_VERSION,
-		appBaseUrl: import.meta.env.VITE_BASE44_APP_BASE_URL,
+		// Hosted Base44 apps serve /login on their own domain. `base44 deploy --build` doesn't set this,
+		// and without it the SDK sends sign-in to "undefined/login" (which just reloads the home page).
+		appBaseUrl: import.meta.env.VITE_BASE44_APP_BASE_URL || (isNode ? undefined : window.location.origin),
 	}
 }
 
