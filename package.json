@@ -1,0 +1,11 @@
+{
+  "name": "direkt",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=23.6" },
+  "scripts": {
+    "routing:demo": "node scripts/demo-routing.ts",
+    "routing:offline": "node scripts/demo-routing.ts --offline",
+    "test": "node --test tests/routing.test.ts"
+  }
+}
