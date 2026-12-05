@@ -13,6 +13,17 @@
 //   earnings     { trips, driverId }                            → earnings summary
 //   manifest     { state, supplierSiteIds? }                    → supplier manifest for accepted/offered routes
 //   dispatchView { state }                                      → pins + route lines for the dispatch map
+//   forecast       { context, locationIds, dates }              → per-restaurant surplus forecasts (p10/p50/p90)
+//   capacityPlan   { context, locationIds, dates, booked? }     → drivers/coolers/reefers to book, deduction at risk
+//   spikes         { context, locationIds, from, days? }        → upcoming holidays/events that raise surplus
+//   annualOutlook  { context, profile, locationIds, dates }     → year-end deduction vs the 15% cap
+//   prevention     { history, minLbs? }                         → weekdays to prep less
+//   volunteerLog   { trip, driver, now? }                       → hours log for a finished volunteer trip
+//   signOff        { log, receiverSiteId, signature: { image, signerName, signerTitle? }, now? } → signed log
+//   verifyLog      { log }                                      → { valid, problems }
+//   volunteerExport{ log, format: "html"|"csv" }                → { fileName, mimeType, content } for download
+//   volunteerSummary { logs, driverId }                          → total / verified / pending hours
+//   (signOff must be called only by the receiver's staff. Check the Base44 user before calling.)
 //
 // Live traffic: dispatch/respond/expire use traffic-aware travel times whenever the function
 // has a GOOGLE_MAPS_API_KEY or TOMTOM_API_KEY secret. Send options.traffic = false to skip it,
@@ -32,6 +43,16 @@ import {
 } from "../../lib/drivers.ts";
 import { supplierManifest } from "../../lib/manifest.ts";
 import { buildDispatchView } from "../../lib/dispatch.ts";
+import { annualOutlook, capacityPlan, forecastRange, preventionHints, upcomingSpikes } from "../../lib/forecast.ts";
+import {
+  signOff,
+  verifyLog,
+  volunteerHoursSummary,
+  volunteerLogCsv,
+  volunteerLogFileName,
+  volunteerLogFromTrip,
+  volunteerLogHtml,
+} from "../../lib/volunteer.ts";
 import type { TrafficRequest } from "../../lib/routing.ts";
 
 export interface HandleContext {
@@ -76,6 +97,32 @@ export async function handle(body: any, ctx: HandleContext = {}): Promise<unknow
       const routes = body.state.offers.filter((o: any) => o.status === "accepted" || o.status === "offered").map((o: any) => o.route);
       return buildDispatchView({ routes, unassigned: body.state.unassigned, generatedAt: new Date().toISOString(), totals: undefined } as any, body.state.sites);
     }
+    case "forecast":
+      return forecastRange(body.context, body.locationIds, body.dates);
+    case "capacityPlan":
+      return capacityPlan(forecastRange(body.context, body.locationIds, body.dates), { booked: body.booked });
+    case "spikes":
+      return upcomingSpikes(body.context, body.locationIds, body.from, body.days);
+    case "annualOutlook":
+      return annualOutlook(body.profile, forecastRange(body.context, body.locationIds, body.dates));
+    case "prevention":
+      return preventionHints(body.history, body.minLbs);
+    case "volunteerLog":
+      return volunteerLogFromTrip(body.trip, body.driver, body.now);
+    case "signOff":
+      return signOff(body.log, body.receiverSiteId, body.signature, body.now);
+    case "verifyLog":
+      return verifyLog(body.log);
+    case "volunteerExport": {
+      const format = body.format === "csv" ? "csv" : "html";
+      return {
+        fileName: volunteerLogFileName(body.log, format),
+        mimeType: format === "csv" ? "text/csv" : "text/html",
+        content: format === "csv" ? volunteerLogCsv(body.log) : volunteerLogHtml(body.log),
+      };
+    }
+    case "volunteerSummary":
+      return volunteerHoursSummary(body.logs, body.driverId);
     default:
       throw new Error(`Unknown action "${body?.action}"`);
   }
