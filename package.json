@@ -16,7 +16,8 @@
     "typecheck": "tsc -p . && tsc -p components",
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "matching:demo": "node scripts/demo-matching.ts --why"
   },
   "dependencies": {
     "leaflet": "^1.9.4",
