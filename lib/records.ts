@@ -19,7 +19,7 @@ import {
 import { CATEGORIES, type FoodCategory, type Restaurant, type SurplusItem, type Temp } from "./types.ts";
 import type { OrderEvent } from "./orders.ts";
 import { CATEGORY_TEMP } from "./adapters.ts";
-import { annualOutlook, forecastRange, type AnnualOutlook, type DailyActual, type Range } from "./forecast.ts";
+import { aggregate, annualOutlook, forecastRange, type AnnualOutlook, type DailyActual, type Range } from "./forecast.ts";
 
 // ---------- input data ----------
 
@@ -560,13 +560,10 @@ export function cfoForecast(
   const start = nextDay(history.period.to);
   const horizon = datesFrom(start, 365);
   const fc = forecastRange(ctx, ids, horizon);
+  // Add nights as expected values and variances, not by summing each night's p10/p90.
   const sumRange = (xs: typeof fc): Range => {
-    const ok = xs.filter((f) => f.status === "ok");
-    return {
-      p10: cents(ok.reduce((s, f) => s + f.deductionUsd.p10, 0)),
-      p50: cents(ok.reduce((s, f) => s + f.deductionUsd.p50, 0)),
-      p90: cents(ok.reduce((s, f) => s + f.deductionUsd.p90, 0)),
-    };
+    const { p10, p50, p90 } = aggregate(xs);
+    return { p10, p50, p90 };
   };
   const per = locations
     .map((l) => {

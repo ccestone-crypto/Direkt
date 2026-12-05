@@ -4,7 +4,7 @@
 //   donation-lines-<year>.csv      every item of every donation (CPA / audit detail)
 //   donation-<id>.csv              one donation's lines
 //   cfo-projection.csv             per-location annual projection
-import { cfoProjection, donationLinesCsv, form8283Annual, form8283Csv, sb1383Csv, sb1383Monthly, toCsv } from "@/lib/records";
+import { cfoForecast, cfoProjection, donationLinesCsv, form8283Annual, form8283Csv, sb1383Csv, sb1383Monthly, toCsv } from "@/lib/records";
 import { donor, history, locations, records } from "@/lib/records-data";
 
 export function generateStaticParams() {
@@ -38,10 +38,12 @@ function build(file: string): string | null {
   }
   if (file === "cfo-projection.csv") {
     const p = cfoProjection(records, history, donor, locations);
+    const f = cfoForecast(records, history, donor, locations);
+    const fc = new Map(f.locations.map((l) => [l.locationId, l.range]));
     return toCsv(
-      ["location", "donations", "pounds_period", "deduction_period", "projected_annual_deduction", "projected_annual_pounds"],
-      [...p.locations.map((l) => [l.name, l.donations, l.pounds, l.periodDeduction, l.annualDeduction, l.annualPounds]),
-        ["TOTAL", "", "", "", p.annualDeduction, p.annualPounds]],
+      ["location", "donations", "pounds_period", "deduction_period", "run_rate_annual_deduction", "projected_annual_pounds", "forecast_12mo_p10", "forecast_12mo_p50", "forecast_12mo_p90"],
+      [...p.locations.map((l) => [l.name, l.donations, l.pounds, l.periodDeduction, l.annualDeduction, l.annualPounds, fc.get(l.locationId)?.p10, fc.get(l.locationId)?.p50, fc.get(l.locationId)?.p90]),
+        ["TOTAL", "", "", "", p.annualDeduction, p.annualPounds, f.total.p10, f.total.p50, f.total.p90]],
     );
   }
   return null;
