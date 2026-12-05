@@ -1,0 +1,19 @@
+{
+ "_note": "Seed scenario for the matching demo: Saturday close at Homey Kitchen (a real DataSF location; the menu, costs and quantities are synthetic). Expected result: five batches donated and the two croissants composted as not worth the trip.",
+ "entry": {
+  "id": "scn-sat",
+  "locationId": "1408556-01-261-1177518",
+  "readyAt": "2026-12-06T05:00:00.000Z",
+  "safeHarbor": false,
+  "createdAt": "2026-12-06T04:30:00.000Z",
+  "items": [
+   { "id": "i1", "sku": "HP-02", "name": "Chicken curry, full pan", "category": "hot_prepared", "quantity": 3, "unit": "full pan", "pounds": 36, "unitFmv": 140, "unitBasis": 38 },
+   { "id": "i2", "sku": "HP-05", "name": "Pho broth", "category": "hot_prepared", "quantity": 2, "unit": "gallon", "pounds": 17, "unitFmv": 36, "unitBasis": 6.4 },
+   { "id": "i3", "sku": "CP-02", "name": "Boxed sandwiches", "category": "cold_prepared", "quantity": 18, "unit": "sandwich", "pounds": 10.8, "unitFmv": 14, "unitBasis": 4.1 },
+   { "id": "i4", "sku": "PR-01", "name": "Raw chicken thighs", "category": "protein", "quantity": 20, "unit": "lb", "pounds": 20, "unitFmv": 9, "unitBasis": 3.4 },
+   { "id": "i5", "sku": "PD-02", "name": "Tomatoes", "category": "produce", "quantity": 2, "unit": "case", "pounds": 50, "unitFmv": 38, "unitBasis": 21 },
+   { "id": "i6", "sku": "PK-02", "name": "Kettle chips, single bags", "category": "packaged", "quantity": 3, "unit": "case", "pounds": 13.5, "unitFmv": 45, "unitBasis": 17 },
+   { "id": "i7", "sku": "BK-02", "name": "Croissants", "category": "bakery", "quantity": 2, "unit": "each", "pounds": 0.3, "unitFmv": 4.75, "unitBasis": 1.05 }
+  ]
+ }
+}

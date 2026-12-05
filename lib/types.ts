@@ -90,6 +90,32 @@ export interface Restaurant {
   preparedFoodAllowed: boolean;
 }
 
+export type DayKey = "sun" | "mon" | "tue" | "wed" | "thu" | "fri" | "sat";
+
+/** A receiver's rules, stored as structured fields so the matching filters can use them. */
+export interface Receiver {
+  id: string;
+  name: string;
+  type: "meal_program" | "shelter" | "food_bank" | "pantry";
+  address: string;
+  lat: number;
+  lng: number;
+  accepts: FoodCategory[];
+  coldStorage: boolean;
+  /** Has its own van and can collect. */
+  ownVan: boolean;
+  /** Receiving windows in SF local time, "HH:MM". */
+  hours: Partial<Record<DayKey, [string, string][]>>;
+  capacityLbsTonight: number;
+  /** Dollar-equivalent bonus for higher-need receivers (0 to 3). */
+  needPriority: number;
+  /** Categories the receiver is short on; batches in these get an extra bonus. */
+  needs: FoodCategory[];
+  /** Share of past pickups completed as planned (0 to 1). */
+  reliability: number;
+  notes?: string;
+}
+
 // ---------------------------------------------------------------------------
 // Shared routing types. Times are "HH:MM" in local SF time; hours may exceed 23
 // for windows that run past midnight (e.g. "24:30" = 12:30am the next day).

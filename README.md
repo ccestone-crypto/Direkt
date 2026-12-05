@@ -23,10 +23,34 @@ Needs Node 22.18 or newer (Node runs the `.ts` scripts and tests directly).
 | `lib/deduction.ts` | Enhanced deduction under IRC §170(e)(3)(C), the 25% safe harbor, the 15% entity cap with a 5-year carryforward, and the 2026 floor disclaimer |
 | `lib/surplus.ts` | Turns a surplus entry into deduction per item, items held back for food safety, totals, and room left under the cap |
 | `lib/types.ts` | Shared data model (food categories, `SurplusEntry`, `Restaurant`) for the matching and dispatch tracks |
+| `lib/matching.ts` | Matching engine (Step 3): batches, hard filters, scoring, compost fallback, hand-off to routing |
 | `lib/store.ts` | Saves logged entries to localStorage for now; matching reads them in Step 6 |
 | `app/restaurant` | Surplus entry screen (Step 2) |
 | `scripts/fetch-restaurants.ts` | Pulls DataSF Registered Business Locations (`g8m3-pdis`) and Health Inspections 2023–present (`tvy3-wexg`) |
 | `data/` | `sf-restaurants.json` (all matched SF restaurants), `demo-restaurants.json`, plus the synthetic `group.json` and `menu.json` |
+
+## Matching (step 3)
+
+`lib/matching.ts` splits a logged entry into one batch per food category and picks a
+destination for each. Hard filters: the receiver takes the category, has cold storage
+for chilled food, has room tonight, and can receive the food before it spoils (3 hours
+for hot food, 48 for produce; long-lasting food may wait for a receiver to open).
+Receivers that pass are scored in dollars:
+
+```
+score = deduction × marginal rate − (trip fee + miles × cost per mile) + need + reliability − wait
+```
+
+If nothing passes, or the best score isn't above zero, the batch goes to compost on site
+with the reason, and earns no deduction. `toRoutingJobs` and `toRoutingSites` hand the
+donated batches to `lib/routing.ts`.
+
+```sh
+npm run matching:demo    # seed scenario: 5 batches donated, 2 croissants composted
+```
+
+Receivers live in `data/receivers.json`: real SF organizations and addresses, with
+demo rules (hours, capacity, what they take) to confirm with each one before going live.
 
 ## Data notes
 

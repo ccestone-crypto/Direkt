@@ -1,0 +1,122 @@
+{
+ "_note": "Receivers are real SF meal programs, shelters and the food bank at their public addresses (coordinates approximate). Rules for each one (what they accept, cold storage, receiving hours, capacity tonight, need and reliability) are made up for the demo, modeled on the SF Environment food recovery list and the SF-Marin Food Bank's published rules. Confirm with each organization before going live. IDs match data/sf-routing-sample.json.",
+ "receivers": [
+  {
+   "id": "rcv-st-anthonys", "name": "St. Anthony's Dining Room", "type": "meal_program",
+   "address": "121 Golden Gate Ave, San Francisco, CA 94102", "lat": 37.7822, "lng": -122.4130,
+   "accepts": ["hot_prepared", "cold_prepared", "protein", "dairy", "produce", "bakery", "packaged"],
+   "coldStorage": true, "ownVan": true,
+   "hours": { "mon": [["07:00", "22:30"]], "tue": [["07:00", "22:30"]], "wed": [["07:00", "22:30"]], "thu": [["07:00", "22:30"]], "fri": [["07:00", "22:30"]], "sat": [["07:00", "22:30"]], "sun": [["07:00", "22:30"]] },
+   "capacityLbsTonight": 600, "needPriority": 2.5, "needs": ["protein"], "reliability": 0.95,
+   "notes": "Serves breakfast and lunch daily; walk-in cooler. Has its own van for pickups."
+  },
+  {
+   "id": "rcv-glide", "name": "Glide Memorial (Daily Free Meals)", "type": "meal_program",
+   "address": "330 Ellis St, San Francisco, CA 94102", "lat": 37.7853, "lng": -122.4115,
+   "accepts": ["hot_prepared", "cold_prepared", "dairy", "produce", "bakery", "packaged"],
+   "coldStorage": true, "ownVan": false,
+   "hours": { "mon": [["07:00", "23:00"]], "tue": [["07:00", "23:00"]], "wed": [["07:00", "23:00"]], "thu": [["07:00", "23:00"]], "fri": [["07:00", "23:00"]], "sat": [["07:00", "23:00"]], "sun": [["07:00", "23:00"]] },
+   "capacityLbsTonight": 500, "needPriority": 2.5, "needs": ["produce"], "reliability": 0.9,
+   "notes": "Large kitchen and cold storage. No raw meat."
+  },
+  {
+   "id": "rcv-booker-t", "name": "Booker T. Washington Community Service Center", "type": "meal_program",
+   "address": "800 Presidio Ave, San Francisco, CA 94115", "lat": 37.7848, "lng": -122.4466,
+   "accepts": ["hot_prepared", "cold_prepared", "produce", "bakery", "packaged"],
+   "coldStorage": true, "ownVan": false,
+   "hours": { "mon": [["08:00", "21:00"]], "tue": [["08:00", "21:00"]], "wed": [["08:00", "21:00"]], "thu": [["08:00", "21:00"]], "fri": [["08:00", "21:00"]] },
+   "capacityLbsTonight": 150, "needPriority": 2, "needs": [], "reliability": 0.85,
+   "notes": "Closes at 9pm. Weekdays only."
+  },
+  {
+   "id": "rcv-martin-de-porres", "name": "Martin de Porres House of Hospitality", "type": "meal_program",
+   "address": "225 Potrero Ave, San Francisco, CA 94103", "lat": 37.7671, "lng": -122.4076,
+   "accepts": ["hot_prepared", "cold_prepared", "produce", "bakery", "packaged"],
+   "coldStorage": false, "ownVan": false,
+   "hours": { "mon": [["06:00", "23:30"]], "tue": [["06:00", "23:30"]], "wed": [["06:00", "23:30"]], "thu": [["06:00", "23:30"]], "fri": [["06:00", "23:30"]], "sat": [["06:00", "23:30"]], "sun": [["06:00", "23:30"]] },
+   "capacityLbsTonight": 200, "needPriority": 2, "needs": ["bakery"], "reliability": 0.8,
+   "notes": "Volunteer-run kitchen. No walk-in cooler, so it can't hold chilled food."
+  },
+  {
+   "id": "rcv-mother-browns", "name": "Mother Brown's Dining Room", "type": "meal_program",
+   "address": "2111 Jennings St, San Francisco, CA 94124", "lat": 37.7303, "lng": -122.3891,
+   "accepts": ["hot_prepared", "cold_prepared", "dairy", "produce", "bakery", "packaged"],
+   "coldStorage": true, "ownVan": false,
+   "hours": { "mon": [["17:00", "23:59"]], "tue": [["17:00", "23:59"]], "wed": [["17:00", "23:59"]], "thu": [["17:00", "23:59"]], "fri": [["17:00", "23:59"]], "sat": [["17:00", "23:59"]], "sun": [["17:00", "23:59"]] },
+   "capacityLbsTonight": 300, "needPriority": 3, "needs": ["hot_prepared"], "reliability": 0.85,
+   "notes": "Evening and overnight drop-in in Bayview, the highest-need neighborhood on this list."
+  },
+  {
+   "id": "rcv-sfmfb", "name": "SF-Marin Food Bank Warehouse", "type": "food_bank",
+   "address": "900 Pennsylvania Ave, San Francisco, CA 94107", "lat": 37.7548, "lng": -122.3929,
+   "accepts": ["produce", "packaged", "dairy", "bakery"],
+   "coldStorage": true, "ownVan": true,
+   "hours": { "mon": [["08:00", "15:00"]], "tue": [["08:00", "15:00"]], "wed": [["08:00", "15:00"]], "thu": [["08:00", "15:00"]], "fri": [["08:00", "15:00"]] },
+   "capacityLbsTonight": 5000, "needPriority": 1, "needs": [], "reliability": 0.98,
+   "notes": "Packaged in-date food and whole produce only; no restaurant or catered food. Weekday drop-off; free pickup over 300 lb."
+  },
+  {
+   "id": "rcv-curry-senior", "name": "Curry Senior Center", "type": "meal_program",
+   "address": "333 Turk St, San Francisco, CA 94102", "lat": 37.7820, "lng": -122.4155,
+   "accepts": ["hot_prepared", "cold_prepared", "dairy", "produce", "bakery"],
+   "coldStorage": true, "ownVan": false,
+   "hours": { "mon": [["07:00", "15:00"]], "tue": [["07:00", "15:00"]], "wed": [["07:00", "15:00"]], "thu": [["07:00", "15:00"]], "fri": [["07:00", "15:00"]], "sat": [["08:00", "13:00"]] },
+   "capacityLbsTonight": 120, "needPriority": 2.5, "needs": ["dairy"], "reliability": 0.9,
+   "notes": "Serves seniors (a highly susceptible population), so prepared food must have a clean temperature log."
+  },
+  {
+   "id": "rcv-project-open-hand", "name": "Project Open Hand", "type": "meal_program",
+   "address": "730 Polk St, San Francisco, CA 94109", "lat": 37.7836, "lng": -122.4189,
+   "accepts": ["protein", "dairy", "produce", "bakery", "packaged"],
+   "coldStorage": true, "ownVan": true,
+   "hours": { "mon": [["06:00", "14:00"]], "tue": [["06:00", "14:00"]], "wed": [["06:00", "14:00"]], "thu": [["06:00", "14:00"]], "fri": [["06:00", "14:00"]] },
+   "capacityLbsTonight": 400, "needPriority": 2, "needs": ["protein", "produce"], "reliability": 0.95,
+   "notes": "Cooks medically tailored meals, so it takes ingredients rather than prepared dishes."
+  },
+  {
+   "id": "rcv-msc-south", "name": "MSC South Shelter", "type": "shelter",
+   "address": "525 5th St, San Francisco, CA 94107", "lat": 37.7779, "lng": -122.3996,
+   "accepts": ["hot_prepared", "cold_prepared", "bakery", "packaged"],
+   "coldStorage": true, "ownVan": false,
+   "hours": { "mon": [["17:00", "23:00"]], "tue": [["17:00", "23:00"]], "wed": [["17:00", "23:00"]], "thu": [["17:00", "23:00"]], "fri": [["17:00", "23:00"]], "sat": [["17:00", "23:00"]], "sun": [["17:00", "23:00"]] },
+   "capacityLbsTonight": 0, "needPriority": 2, "needs": [], "reliability": 0.8,
+   "notes": "At capacity tonight: dinner already covered by a catering donation."
+  },
+  {
+   "id": "rcv-next-door", "name": "Next Door Shelter", "type": "shelter",
+   "address": "1001 Polk St, San Francisco, CA 94109", "lat": 37.7858, "lng": -122.4199,
+   "accepts": ["hot_prepared", "cold_prepared", "bakery", "packaged"],
+   "coldStorage": false, "ownVan": false,
+   "hours": { "mon": [["18:00", "22:00"]], "tue": [["18:00", "22:00"]], "wed": [["18:00", "22:00"]], "thu": [["18:00", "22:00"]], "fri": [["18:00", "22:00"]], "sat": [["18:00", "22:00"]], "sun": [["18:00", "22:00"]] },
+   "capacityLbsTonight": 100, "needPriority": 1.5, "needs": [], "reliability": 0.75,
+   "notes": "Takes food it can serve the same evening. No cold storage."
+  },
+  {
+   "id": "rcv-hamilton", "name": "Hamilton Families Shelter", "type": "shelter",
+   "address": "260 Golden Gate Ave, San Francisco, CA 94102", "lat": 37.7817, "lng": -122.4157,
+   "accepts": ["cold_prepared", "dairy", "produce", "bakery", "packaged"],
+   "coldStorage": true, "ownVan": false,
+   "hours": { "mon": [["09:00", "21:00"]], "tue": [["09:00", "21:00"]], "wed": [["09:00", "21:00"]], "thu": [["09:00", "21:00"]], "fri": [["09:00", "21:00"]], "sat": [["09:00", "21:00"]], "sun": [["09:00", "21:00"]] },
+   "capacityLbsTonight": 120, "needPriority": 2.5, "needs": ["dairy", "produce"], "reliability": 0.85,
+   "notes": "Family shelter. Closes to deliveries at 9pm."
+  },
+  {
+   "id": "rcv-mnrc", "name": "Mission Neighborhood Resource Center", "type": "meal_program",
+   "address": "165 Capp St, San Francisco, CA 94110", "lat": 37.7660, "lng": -122.4184,
+   "accepts": ["hot_prepared", "cold_prepared", "bakery", "packaged"],
+   "coldStorage": false, "ownVan": false,
+   "hours": { "mon": [["08:00", "17:00"]], "tue": [["08:00", "17:00"]], "wed": [["08:00", "17:00"]], "thu": [["08:00", "17:00"]], "fri": [["08:00", "17:00"]] },
+   "capacityLbsTonight": 80, "needPriority": 2, "needs": [], "reliability": 0.8,
+   "notes": "Daytime drop-in center. Weekdays only."
+  },
+  {
+   "id": "rcv-sanctuary", "name": "Episcopal Community Services: The Sanctuary", "type": "shelter",
+   "address": "201 8th St, San Francisco, CA 94103", "lat": 37.7754, "lng": -122.4116,
+   "accepts": ["hot_prepared", "cold_prepared", "produce", "bakery", "packaged"],
+   "coldStorage": true, "ownVan": false,
+   "hours": { "mon": [["16:00", "23:00"]], "tue": [["16:00", "23:00"]], "wed": [["16:00", "23:00"]], "thu": [["16:00", "23:00"]], "fri": [["16:00", "23:00"]], "sat": [["16:00", "23:00"]], "sun": [["16:00", "23:00"]] },
+   "capacityLbsTonight": 250, "needPriority": 2, "needs": [], "reliability": 0.85,
+   "notes": "Large shelter serving dinner and breakfast."
+  }
+ ]
+}
