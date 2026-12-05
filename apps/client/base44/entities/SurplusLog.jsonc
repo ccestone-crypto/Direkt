@@ -1,0 +1,14 @@
+// Surplus a donor logged on the Log surplus screen. Browsers can't read or write it directly:
+// the direkt-donor function does, as service role, and only ever returns the caller's own entries.
+{
+  "name": "SurplusLog",
+  "type": "object",
+  "properties": {
+    "owner": { "type": "string", "description": "Email of the signed-in user who logged it" },
+    "entry_id": { "type": "string" },
+    "service_date": { "type": "string", "description": "YYYY-MM-DD in San Francisco" },
+    "entry": { "type": "object", "description": "SurplusEntry (lib/types.ts): locationId, readyAt, safeHarbor, items" }
+  },
+  "required": ["owner", "entry_id", "entry"],
+  "rls": { "read": false, "write": false }
+}

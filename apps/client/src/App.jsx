@@ -1,6 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import LogSurplus from "@/pages/LogSurplus";
+import Receiving from "@/pages/Receiving";
+import Records from "@/pages/Records";
 import { Link, useRoute } from "@/lib/router";
 import { call, staticJson } from "@/lib/api";
+
+// Leaflet only loads on the pickup plan.
+const PickupPlan = lazy(() => import("@/pages/PickupPlan"));
 
 const demo = (action, payload) => call("direkt-demo", action, payload);
 
@@ -64,6 +70,17 @@ function Home() {
     <main className="page">
       <h1>Direkt</h1>
       <p className="lede">Surplus food, moved tonight. Restaurants hand it off, drivers carry it, food programs receive it, and every step is verified.</p>
+      <h2>Donors</h2>
+      <div className="grid">
+        <a className="card" href="#/log" style={{ textDecoration: "none", color: "inherit" }}><h2 style={{ marginTop: 0 }}>Log surplus</h2><p className="muted">Restaurants and grocers: log what&rsquo;s left and see the deduction for each item.</p></a>
+        <a className="card" href="#/plan" style={{ textDecoration: "none", color: "inherit" }}><h2 style={{ marginTop: 0 }}>Pickup plan</h2><p className="muted">Where each batch goes, which vehicle takes it, on a map.</p></a>
+        <a className="card" href="#/records" style={{ textDecoration: "none", color: "inherit" }}><h2 style={{ marginTop: 0 }}>Donation records</h2><p className="muted">Every donation, plus Form 8283 and SB 1383 files for the year.</p></a>
+      </div>
+      <h2>Receivers</h2>
+      <div className="grid">
+        <a className="card" href="#/receiving" style={{ textDecoration: "none", color: "inherit" }}><h2 style={{ marginTop: 0 }}>Receiving</h2><p className="muted">Food programs, the food bank and carriers like ExtraFood: what&rsquo;s coming, and how it gets to you.</p></a>
+      </div>
+      <h2>Tonight&rsquo;s handoffs</h2>
       <div className="grid">
         <a className="card" href="#/restaurant" style={{ textDecoration: "none", color: "inherit" }}><h2 style={{ marginTop: 0 }}>Restaurant</h2><p className="muted">Supply: tonight&rsquo;s pickups, and the driver&rsquo;s code to release food.</p></a>
         <a className="card" href="#/program" style={{ textDecoration: "none", color: "inherit" }}><h2 style={{ marginTop: 0 }}>Food program</h2><p className="muted">Demand: what&rsquo;s coming, when, and the PIN that confirms delivery.</p></a>
@@ -208,12 +225,18 @@ export default function App() {
       <header className="topbar">
         <a className="brand" href="#/">Direkt</a>
         <nav className="nav" aria-label="Portals">
+          <Link to="/log">Log surplus</Link>
+          <Link to="/plan">Pickup plan</Link>
+          <Link to="/records">Records</Link>
+          <Link to="/receiving">Receiving</Link>
           <Link to="/restaurant">Restaurant</Link>
           <Link to="/program">Food program</Link>
           <Link to="/driver">Driver</Link>
         </nav>
       </header>
-      {path === "/restaurant" ? <Restaurant /> : path === "/program" ? <Program /> : path === "/driver" ? <Driver /> : <Home />}
+      {path === "/log" ? <LogSurplus /> : path === "/plan" ? (
+        <Suspense fallback={<main className="page"><p className="muted">Loading map…</p></main>}><PickupPlan /></Suspense>
+      ) : path === "/records" ? <Records /> : path === "/receiving" ? <Receiving /> : path === "/restaurant" ? <Restaurant /> : path === "/program" ? <Program /> : path === "/driver" ? <Driver /> : <Home />}
     </>
   );
 }
