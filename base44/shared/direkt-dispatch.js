@@ -26,7 +26,9 @@ async function osrmMatrix(coords, opts = {}) {
   const n = coords.length;
   const minutes = Array.from({ length: n }, () => new Array(n).fill(Infinity));
   const miles = Array.from({ length: n }, () => new Array(n).fill(Infinity));
-  const block = n <= MAX_TABLE_COORDS ? n : MAX_TABLE_COORDS / 2;
+  const maxTable = Math.max(2, opts.maxTableSize ?? MAX_TABLE_COORDS);
+  const delay = opts.requestDelayMs ?? (base === DEFAULT_OSRM_URL ? 1100 : 0);
+  const block = n <= maxTable ? n : Math.floor(maxTable / 2);
   let first = true;
   for (let si = 0; si < n; si += block) {
     for (let di = 0; di < n; di += block) {
@@ -41,7 +43,7 @@ async function osrmMatrix(coords, opts = {}) {
         const destinations = dst.map((_, k) => src.length + k).join(";");
         url = `${base}/table/v1/${profile}/${coordString(req)}?annotations=duration,distance&sources=${sources}&destinations=${destinations}`;
       }
-      if (!first) await sleep(1100);
+      if (!first && delay > 0) await sleep(delay);
       first = false;
       const body = await getJson(url, timeoutMs);
       for (let a = 0; a < src.length; a++) {
@@ -239,7 +241,7 @@ async function planRoutes(input, options = {}) {
   let matrix = options.matrix;
   if (matrix) assertMatrixMatches(matrix, model.coords);
   else if (options.offline) matrix = haversineMatrix(model.coords);
-  else matrix = await buildMatrix(model.coords, { baseUrl: opts.osrmUrl });
+  else matrix = await buildMatrix(model.coords, { baseUrl: opts.osrmUrl, maxTableSize: opts.osrmMaxTableSize });
   let trafficError;
   if (options.traffic && !options.offline && !matrix.traffic && model.V > 0) {
     try {
@@ -1300,6 +1302,332 @@ function boundsOf(points) {
   return [[s, w], [n, e]];
 }
 
+// lib/deduction.ts
+var ENHANCED_CAP_RATE = 0.15;
+var SAFE_HARBOR_BASIS_RATE = 0.25;
+var CARRYFORWARD_YEARS = 5;
+var CORPORATE_FLOOR_RATE = 0.01;
+var CORPORATE_FLOOR_FIRST_YEAR = 2026;
+var DEDUCTION_DISCLAIMER = "Estimate only, not tax advice. Starting in 2026, the One Big Beautiful Bill Act (P.L. 119-21) added a 1% of taxable income floor on corporate charitable deductions and a 0.5% of AGI floor for individuals who itemize. How these floors apply to enhanced food-inventory deductions under \xA7170(e)(3) is still being clarified, so these figures leave the floors out. Confirm with a CPA before filing.";
+var cents = (n) => Math.round(n * 100) / 100;
+function assertAmount(name, n) {
+  if (!Number.isFinite(n) || n < 0) {
+    throw new RangeError(`${name} must be a non-negative number, got ${n}`);
+  }
+}
+function safeHarborBasis(fmv) {
+  assertAmount("fmv", fmv);
+  return fmv * SAFE_HARBOR_BASIS_RATE;
+}
+function itemDeduction(basis, fmv) {
+  assertAmount("basis", basis);
+  assertAmount("fmv", fmv);
+  if (fmv <= basis) return fmv;
+  return Math.min(basis + 0.5 * (fmv - basis), 2 * basis);
+}
+function lineDeduction(item, opts = {}) {
+  assertAmount("quantity", item.quantity);
+  const safeHarbor = opts.safeHarbor ?? false;
+  if (!safeHarbor && item.unitBasis === void 0) {
+    throw new Error(`"${item.name}" has no unit cost. Enter one or use the 25% safe harbor.`);
+  }
+  const unitBasis = safeHarbor ? safeHarborBasis(item.unitFmv) : item.unitBasis;
+  const unitDeduction = itemDeduction(unitBasis, item.unitFmv);
+  const deduction = cents(unitDeduction * item.quantity);
+  const cogsAdjustment = cents(unitBasis * item.quantity);
+  return {
+    name: item.name,
+    quantity: item.quantity,
+    unitBasis: cents(unitBasis),
+    unitFmv: cents(item.unitFmv),
+    unitDeduction: cents(unitDeduction),
+    deduction,
+    cogsAdjustment,
+    excessOverBasis: cents(deduction - cogsAdjustment),
+    basisMethod: safeHarbor ? "safe_harbor" : "actual"
+  };
+}
+function applyEntityCap(total, taxableIncome, opts = {}) {
+  assertAmount("total", total);
+  if (!Number.isFinite(taxableIncome)) throw new RangeError("taxableIncome must be a number");
+  const year = opts.year ?? CORPORATE_FLOOR_FIRST_YEAR;
+  const income = Math.max(0, taxableIncome);
+  let floorReduction = 0;
+  let current = total;
+  if (opts.estimateCorporateFloor && (opts.entityType ?? "c_corp") === "c_corp" && year >= CORPORATE_FLOOR_FIRST_YEAR) {
+    floorReduction = Math.min(current, income * CORPORATE_FLOOR_RATE);
+    current -= floorReduction;
+  }
+  const limit = income * ENHANCED_CAP_RATE;
+  const prior = [...opts.carryforwards ?? []].filter((c) => c.amount > 0 && c.year < year).sort((a, b) => a.year - b.year);
+  const expired = prior.filter((c) => year - c.year > CARRYFORWARD_YEARS);
+  const live = prior.filter((c) => year - c.year <= CARRYFORWARD_YEARS);
+  const allowedFromCurrent = Math.min(current, limit);
+  let room = limit - allowedFromCurrent;
+  let allowedFromCarryforward = 0;
+  const remaining = [];
+  for (const c of live) {
+    const used = Math.min(c.amount, room);
+    room -= used;
+    allowedFromCarryforward += used;
+    if (c.amount - used > 0) remaining.push({ year: c.year, amount: cents(c.amount - used) });
+  }
+  const carryforward = cents(current - allowedFromCurrent);
+  if (carryforward > 0) remaining.push({ year, amount: carryforward });
+  return {
+    limit: cents(limit),
+    allowed: cents(allowedFromCurrent + allowedFromCarryforward),
+    allowedFromCurrent: cents(allowedFromCurrent),
+    allowedFromCarryforward: cents(allowedFromCarryforward),
+    carryforward,
+    carryforwards: remaining,
+    expired: expired.map((c) => ({ year: c.year, amount: cents(c.amount) })),
+    floorReduction: cents(floorReduction)
+  };
+}
+function estimatedTaxSavings(deduction, marginalRate) {
+  assertAmount("deduction", deduction);
+  if (!(marginalRate >= 0 && marginalRate <= 1)) {
+    throw new RangeError(`marginalRate must be between 0 and 1, got ${marginalRate}`);
+  }
+  return cents(deduction * marginalRate);
+}
+
+// lib/types.ts
+var CATEGORIES = {
+  hot_prepared: { label: "Hot prepared", tempControlled: true, prepared: true, dot: "#C2412D" },
+  cold_prepared: { label: "Cold prepared", tempControlled: true, prepared: true, dot: "#7A4FA3" },
+  protein: { label: "Raw protein", tempControlled: true, prepared: false, dot: "#A8324F" },
+  dairy: { label: "Dairy", tempControlled: true, prepared: false, dot: "#2C6DB3" },
+  produce: { label: "Produce", tempControlled: false, prepared: false, dot: "#3E8A4F" },
+  bakery: { label: "Bakery", tempControlled: false, prepared: false, dot: "#C98E12" },
+  packaged: { label: "Packaged", tempControlled: false, prepared: false, dot: "#6B7378" }
+};
+
+// lib/records.ts
+var DONEE_STATEMENT = [
+  "Received the food described on this record on the date shown.",
+  "No goods or services were provided in return for this contribution.",
+  "The donee is an organization described in IRC \xA7501(c)(3) and is not a private foundation (other than an operating foundation).",
+  "The food will be used in compliance with IRC \xA7170(e)(3): only for purposes related to the donee's exempt purpose, solely for the care of the ill, the needy or infants, and it will not be transferred in exchange for money, other property or services.",
+  "The donee will keep adequate books and records and make them available to the Internal Revenue Service on request."
+];
+var DONOR_CERTIFICATION = [
+  "The food was apparently wholesome food when donated.",
+  "The food complied with the Federal Food, Drug, and Cosmetic Act on the date of the contribution and for the 180 days before it."
+];
+var FMV_METHOD = "Menu price charged for the same item at or near the date of contribution (POS)";
+function buildDonationRecord(d, ctx) {
+  const loc = ctx.locations.find((l) => l.id === d.locationId);
+  const rcv = ctx.receivers.find((r) => r.id === d.receiverId);
+  if (!loc) throw new Error(`Donation ${d.id}: unknown location ${d.locationId}`);
+  if (!rcv) throw new Error(`Donation ${d.id}: unknown receiver ${d.receiverId}`);
+  const lines = d.items.map((it) => {
+    const l = lineDeduction({ name: it.name, quantity: it.quantity, unitBasis: it.unitBasis, unitFmv: it.unitFmv }, { safeHarbor: d.safeHarbor });
+    return {
+      ...l,
+      sku: it.sku,
+      category: it.category,
+      categoryLabel: CATEGORIES[it.category].label,
+      unit: it.unit,
+      pounds: it.pounds,
+      fmv: cents(it.unitFmv * it.quantity)
+    };
+  });
+  const sum = (f) => cents(lines.reduce((s, l) => s + f(l), 0));
+  return {
+    id: d.id,
+    demo: ctx.demo,
+    date: d.date,
+    donor: { legalName: ctx.donor.legalName, ein: ctx.donor.ein, entityType: ctx.donor.entityType, location: { id: loc.id, name: loc.name, address: loc.address } },
+    receiver: rcv,
+    pickedUpAt: d.pickedUpAt,
+    deliveredAt: d.deliveredAt,
+    lines,
+    totals: {
+      pounds: Math.round(lines.reduce((s, l) => s + l.pounds, 0) * 10) / 10,
+      fmv: sum((l) => l.fmv),
+      basis: sum((l) => l.cogsAdjustment),
+      deduction: sum((l) => l.deduction),
+      excessOverBasis: sum((l) => l.excessOverBasis)
+    },
+    basisMethod: d.safeHarbor ? "safe_harbor" : "actual",
+    fmvMethod: FMV_METHOD,
+    foodTypes: [...new Set(lines.map((l) => l.categoryLabel))],
+    temperatures: { pickupF: d.pickupTempF, dropoffF: d.dropoffTempF },
+    acknowledgment: { receivedBy: d.receivedBy, acknowledgedAt: d.acknowledgedAt, statement: DONEE_STATEMENT },
+    donorCertification: DONOR_CERTIFICATION,
+    disclaimer: DEDUCTION_DISCLAIMER
+  };
+}
+function buildAllRecords(history, ctx) {
+  return history.donations.map((d) => buildDonationRecord(d, { ...ctx, receivers: history.receivers, demo: history.demo }));
+}
+function sb1383Monthly(records) {
+  const rows = /* @__PURE__ */ new Map();
+  for (const r of records) {
+    const month = r.date.slice(0, 7);
+    const key = `${month}|${r.donor.location.id}|${r.receiver.id}`;
+    let row = rows.get(key);
+    if (!row) {
+      row = {
+        month,
+        locationName: r.donor.location.name,
+        receiverName: r.receiver.name,
+        receiverKind: r.receiver.kind,
+        receiverAddress: r.receiver.address,
+        receiverContact: r.receiver.contact ?? null,
+        agreementOnFile: r.receiver.agreementOnFile ?? null,
+        pounds: 0,
+        collections: 0,
+        frequency: "",
+        foodTypes: [],
+        types: /* @__PURE__ */ new Set()
+      };
+      rows.set(key, row);
+    }
+    row.pounds += r.totals.pounds;
+    row.collections += 1;
+    for (const t of r.foodTypes) row.types.add(t);
+  }
+  return [...rows.values()].map(({ types, ...row }) => {
+    const weeks = daysInMonth(row.month) / 7;
+    return {
+      ...row,
+      pounds: Math.round(row.pounds * 10) / 10,
+      frequency: `${row.collections} collection${row.collections === 1 ? "" : "s"} (\u2248${Math.round(row.collections / weeks * 10) / 10}/week)`,
+      foodTypes: [...types].sort()
+    };
+  }).sort((a, b) => a.month.localeCompare(b.month) || a.locationName.localeCompare(b.locationName) || a.receiverName.localeCompare(b.receiverName));
+}
+function daysInMonth(ym) {
+  const [y, m] = ym.split("-").map(Number);
+  return new Date(Date.UTC(y, m, 0)).getUTCDate();
+}
+function cfoProjection(records, history, donor, locations) {
+  const days = Math.round((Date.parse(history.period.to) - Date.parse(history.period.from)) / 864e5) + 1;
+  const scale = 365 / days;
+  const per = locations.map((l) => {
+    const mine = records.filter((r) => r.donor.location.id === l.id);
+    const periodDeduction = cents(mine.reduce((s, r) => s + r.totals.deduction, 0));
+    const periodBasis = mine.reduce((s, r) => s + r.totals.basis, 0);
+    const pounds = mine.reduce((s, r) => s + r.totals.pounds, 0);
+    return {
+      locationId: l.id,
+      name: l.name,
+      donations: mine.length,
+      pounds: Math.round(pounds),
+      periodDeduction,
+      annualDeduction: cents(periodDeduction * scale),
+      annualBasis: cents(periodBasis * scale),
+      annualPounds: Math.round(pounds * scale)
+    };
+  });
+  const annualDeduction = cents(per.reduce((s, l) => s + l.annualDeduction, 0));
+  const cap = applyEntityCap(annualDeduction, donor.taxableIncome, { year: donor.taxYear, entityType: donor.entityType, carryforwards: donor.carryforwards });
+  const isC = donor.entityType === "c_corp";
+  const federalRate = donor.federalRate ?? (isC ? 0.21 : donor.marginalRate);
+  const californiaRate = isC ? donor.californiaRate ?? 0.0884 : 0;
+  const californiaDeduction = isC ? Math.min(per.reduce((s, l) => s + l.annualBasis, 0), donor.taxableIncome * 0.1) : 0;
+  const federal = estimatedTaxSavings(cap.allowed, federalRate);
+  const california = cents(californiaDeduction * californiaRate);
+  return {
+    period: { ...history.period, days },
+    locations: per.sort((a, b) => b.annualDeduction - a.annualDeduction),
+    annualDeduction,
+    annualPounds: per.reduce((s, l) => s + l.annualPounds, 0),
+    cap,
+    savings: { federal, california, total: cents(federal + california), federalRate, californiaRate, californiaDeduction: cents(californiaDeduction) },
+    demo: history.demo
+  };
+}
+function toCsv(header, rows) {
+  const cell = (v) => {
+    const s = v == null ? "" : String(v);
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  return [header, ...rows].map((r) => r.map(cell).join(",")).join("\n") + "\n";
+}
+function sb1383Csv(rows) {
+  return toCsv(
+    ["month", "location", "food_recovery_organization", "organization_type", "address", "contact", "written_agreement_on_file", "pounds_recovered", "collections", "frequency", "food_types"],
+    rows.map((r) => [r.month, r.locationName, r.receiverName, r.receiverKind, r.receiverAddress, r.receiverContact ?? "", r.agreementOnFile == null ? "not recorded" : r.agreementOnFile ? "yes" : "NO", r.pounds, r.collections, r.frequency, r.foodTypes.join("; ")])
+  );
+}
+var money = (n) => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
+var HOW_ACQUIRED = "Purchase (ingredients bought and prepared as inventory for sale)";
+var FMV_METHOD_8283 = "Comparable sales: the donor's own selling price for the same item (IRC \xA7170(e)(3)(C)(v))";
+function describe(r) {
+  return `Food inventory, ${r.totals.pounds} lbs: ${r.lines.map((l) => `${l.quantity} ${l.unit} ${l.name}`).join("; ")}. Apparently wholesome, fit for human consumption.`;
+}
+function form8283Annual(records, taxYear) {
+  return records.filter((r) => r.date.startsWith(String(taxYear))).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id)).map((r) => ({
+    donationId: r.id,
+    doneeName: r.receiver.name,
+    doneeAddress: r.receiver.address,
+    doneeEin: r.receiver.ein,
+    description: describe(r),
+    date: r.date,
+    dateAcquired: r.date,
+    howAcquired: HOW_ACQUIRED,
+    basis: r.totals.basis,
+    fmv: r.totals.fmv,
+    deduction: r.totals.deduction,
+    reduction: cents(r.totals.fmv - r.totals.deduction),
+    excessOverBasis: r.totals.excessOverBasis,
+    fmvMethod: FMV_METHOD_8283
+  }));
+}
+function form8283Requirement(records, donor, taxYear) {
+  const mine = records.filter((r) => r.date.startsWith(String(taxYear)));
+  const measure = cents(mine.reduce((s, r) => s + r.totals.excessOverBasis, 0));
+  const widelyHeldC = donor.entityType === "c_corp" && donor.closelyHeld === false;
+  const threshold = widelyHeldC ? 5e3 : 500;
+  const required = measure > threshold;
+  const attach = [];
+  if (required) {
+    attach.push("Form 8283, Section A, one row per contribution (use continuation sheets as needed)");
+    attach.push("Statement for column (h): each contribution's FMV, the deduction claimed and how the reduction was computed (the reduction statement in this packet)");
+  } else if (mine.length) {
+    attach.push('Statement titled "Deduction for Donation of Inventory": contribution deduction, minus cost of goods sold if sold instead, equals the amount tested (in this packet)');
+  }
+  if (donor.entityType === "c_corp") {
+    attach.push("Form 1120 line 19 statement: the kind of property contributed (food inventory) and the method used to determine its FMV");
+  }
+  if (donor.entityType === "s_corp" || donor.entityType === "partnership") {
+    attach.push("A copy of the completed Form 8283 to each shareholder or partner with their Schedule K-1");
+  }
+  const who = widelyHeldC ? "a C corporation that isn't closely held or a personal service corporation" : donor.entityType === "c_corp" ? "a closely held (or personal service) C corporation" : "this entity type";
+  return {
+    required,
+    threshold,
+    measure,
+    reason: `Deduction minus cost of goods sold for the year's food inventory is ${money(measure)}; the threshold for ${who} is ${money(threshold)}.` + (donor.entityType === "c_corp" && donor.closelyHeld === void 0 ? " Ownership not recorded, so the stricter $500 threshold is used." : ""),
+    attach
+  };
+}
+function form8283Csv(rows) {
+  return toCsv(
+    [
+      "donation_id",
+      "a_donee_name",
+      "a_donee_address",
+      "donee_ein",
+      "c_description_and_condition",
+      "d_date_of_contribution",
+      "e_date_acquired",
+      "f_how_acquired",
+      "g_cost_or_adjusted_basis",
+      "h_amount_claimed_reduced_from_fmv",
+      "fmv_before_reduction",
+      "reduction",
+      "i_fmv_method",
+      "excess_over_basis"
+    ],
+    rows.map((r) => [r.donationId, r.doneeName, r.doneeAddress, r.doneeEin ?? "", r.description, r.date, r.dateAcquired, r.howAcquired, r.basis, r.deduction, r.fmv, r.reduction, r.fmvMethod, r.excessOverBasis])
+  );
+}
+
 // base44/src/direkt-dispatch.ts
 async function handle(body, ctx = {}) {
   if (body && typeof body === "object" && body.state?.serviceDate) {
@@ -1338,6 +1666,23 @@ async function handle(body, ctx = {}) {
       const routes = body.state.offers.filter((o) => o.status === "accepted" || o.status === "offered").map((o) => o.route);
       return buildDispatchView({ routes, unassigned: body.state.unassigned, generatedAt: (/* @__PURE__ */ new Date()).toISOString(), totals: void 0 }, body.state.sites);
     }
+    case "donationRecords": {
+      const recs = buildAllRecords(body.history, { donor: body.donor, locations: body.locations });
+      return body.ids ? recs.filter((r) => body.ids.includes(r.id)) : recs;
+    }
+    case "form8283": {
+      const recs = buildAllRecords(body.history, { donor: body.donor, locations: body.locations });
+      const year = body.taxYear ?? body.donor.taxYear;
+      const rows = form8283Annual(recs, year);
+      return { requirement: form8283Requirement(recs, body.donor, year), rows, csv: form8283Csv(rows), demo: body.history.demo };
+    }
+    case "sb1383": {
+      const recs = buildAllRecords(body.history, { donor: body.donor, locations: body.locations }).filter((r) => !body.year || r.date.startsWith(String(body.year)));
+      const rows = sb1383Monthly(recs);
+      return { rows, csv: sb1383Csv(rows), demo: body.history.demo };
+    }
+    case "cfoProjection":
+      return cfoProjection(buildAllRecords(body.history, { donor: body.donor, locations: body.locations }), body.history, body.donor, body.locations);
     default:
       throw new Error(`Unknown action "${body?.action}"`);
   }

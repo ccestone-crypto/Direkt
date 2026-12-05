@@ -41,6 +41,7 @@ export interface RoutingOptions {
   seed?: number; // deterministic plans for demos
   geometry?: boolean; // fetch road-following polylines for the map
   osrmUrl?: string;
+  osrmMaxTableSize?: number; // self-hosted OSRM (--max-table-size 2000) can build a citywide matrix in one request
   matrix?: Matrix; // pass a cached matrix to skip the network
   offline?: boolean; // straight-line estimates instead of OSRM (tests, no-network fallback)
   /**
@@ -60,7 +61,7 @@ export interface TrafficRequest {
   now?: Date;
 }
 
-const DEFAULTS: Required<Omit<RoutingOptions, "matrix" | "offline" | "traffic">> = {
+const DEFAULTS: Required<Omit<RoutingOptions, "matrix" | "offline" | "traffic" | "osrmMaxTableSize">> = {
   pickupServiceMinutes: 10,
   dropoffServiceMinutes: 10,
   trafficFactor: 1.2,
@@ -72,7 +73,7 @@ const DEFAULTS: Required<Omit<RoutingOptions, "matrix" | "offline" | "traffic">>
   geometry: true,
   osrmUrl: DEFAULT_OSRM_URL,
 };
-type Opts = typeof DEFAULTS & { matrix?: Matrix; offline?: boolean; traffic?: TrafficRequest };
+type Opts = typeof DEFAULTS & { matrix?: Matrix; offline?: boolean; traffic?: TrafficRequest; osrmMaxTableSize?: number };
 
 const ROUTE_COLORS = ["#2563eb", "#dc2626", "#059669", "#d97706", "#7c3aed", "#db2777", "#0891b2", "#4d7c0f"];
 
@@ -85,7 +86,7 @@ export async function planRoutes(input: RoutingInput, options: RoutingOptions = 
   let matrix = options.matrix;
   if (matrix) assertMatrixMatches(matrix, model.coords);
   else if (options.offline) matrix = haversineMatrix(model.coords);
-  else matrix = await buildMatrix(model.coords, { baseUrl: opts.osrmUrl });
+  else matrix = await buildMatrix(model.coords, { baseUrl: opts.osrmUrl, maxTableSize: opts.osrmMaxTableSize });
   let trafficError: string | undefined;
   if (options.traffic && !options.offline && !matrix.traffic && model.V > 0) {
     try {

@@ -14,6 +14,13 @@
 //   manifest     { state, supplierSiteIds? }                    → supplier manifest for accepted/offered routes
 //   dispatchView { state }                                      → pins + route lines for the dispatch map
 //
+// Donation records (Step 7). `history` = DonationHistory (lib/records.ts) from your entities,
+// `donor` = DonorProfile, `locations` = [{ id, name, address }]:
+//   donationRecords { history, donor, locations, ids? }         → DonationRecord[] (printable record data)
+//   form8283        { history, donor, locations, taxYear }      → { requirement, rows, csv }  one Section A row per contribution
+//   sb1383          { history, donor, locations, year? }        → { rows, csv }  monthly pounds / frequency / food types
+//   cfoProjection   { history, donor, locations }               → annualized deduction per location + 15% cap
+//
 // Live traffic: dispatch/respond/expire use traffic-aware travel times whenever the function
 // has a GOOGLE_MAPS_API_KEY or TOMTOM_API_KEY secret. Send options.traffic = false to skip it,
 // or options.traffic = { provider: "google" | "tomtom", stepMin? } to choose. Keys never come
@@ -32,6 +39,7 @@ import {
 } from "../../lib/drivers.ts";
 import { supplierManifest } from "../../lib/manifest.ts";
 import { buildDispatchView } from "../../lib/dispatch.ts";
+import { buildAllRecords, cfoProjection, form8283Annual, form8283Csv, form8283Requirement, sb1383Csv, sb1383Monthly } from "../../lib/records.ts";
 import type { TrafficRequest } from "../../lib/routing.ts";
 
 export interface HandleContext {
@@ -76,6 +84,23 @@ export async function handle(body: any, ctx: HandleContext = {}): Promise<unknow
       const routes = body.state.offers.filter((o: any) => o.status === "accepted" || o.status === "offered").map((o: any) => o.route);
       return buildDispatchView({ routes, unassigned: body.state.unassigned, generatedAt: new Date().toISOString(), totals: undefined } as any, body.state.sites);
     }
+    case "donationRecords": {
+      const recs = buildAllRecords(body.history, { donor: body.donor, locations: body.locations });
+      return body.ids ? recs.filter((r) => body.ids.includes(r.id)) : recs;
+    }
+    case "form8283": {
+      const recs = buildAllRecords(body.history, { donor: body.donor, locations: body.locations });
+      const year = body.taxYear ?? body.donor.taxYear;
+      const rows = form8283Annual(recs, year);
+      return { requirement: form8283Requirement(recs, body.donor, year), rows, csv: form8283Csv(rows), demo: body.history.demo };
+    }
+    case "sb1383": {
+      const recs = buildAllRecords(body.history, { donor: body.donor, locations: body.locations }).filter((r) => !body.year || r.date.startsWith(String(body.year)));
+      const rows = sb1383Monthly(recs);
+      return { rows, csv: sb1383Csv(rows), demo: body.history.demo };
+    }
+    case "cfoProjection":
+      return cfoProjection(buildAllRecords(body.history, { donor: body.donor, locations: body.locations }), body.history, body.donor, body.locations);
     default:
       throw new Error(`Unknown action "${body?.action}"`);
   }

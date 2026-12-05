@@ -6,13 +6,17 @@
 import type { LatLng, LineString, Matrix } from "./types.ts";
 
 export const DEFAULT_OSRM_URL = "https://router.project-osrm.org";
-const MAX_TABLE_COORDS = 100; // public server's table limit
+const MAX_TABLE_COORDS = 100; // public server's table limit (self-hosted: osrm-routed --max-table-size)
 const USER_AGENT = "direkt-hackathon-demo/0.1";
 
 export interface OsrmOptions {
   baseUrl?: string;
   profile?: string; // "driving"
   timeoutMs?: number;
+  /** Largest coordinate count per /table request (default 100, the public server's limit). Raise it for a self-hosted OSRM. */
+  maxTableSize?: number;
+  /** Pause between chunked requests (default 1100 ms on the public server's 1 req/s policy, 0 on your own server). */
+  requestDelayMs?: number;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -40,7 +44,9 @@ export async function osrmMatrix(coords: LatLng[], opts: OsrmOptions = {}): Prom
   const n = coords.length;
   const minutes = Array.from({ length: n }, () => new Array<number>(n).fill(Infinity));
   const miles = Array.from({ length: n }, () => new Array<number>(n).fill(Infinity));
-  const block = n <= MAX_TABLE_COORDS ? n : MAX_TABLE_COORDS / 2;
+  const maxTable = Math.max(2, opts.maxTableSize ?? MAX_TABLE_COORDS);
+  const delay = opts.requestDelayMs ?? (base === DEFAULT_OSRM_URL ? 1100 : 0);
+  const block = n <= maxTable ? n : Math.floor(maxTable / 2);
   let first = true;
 
   for (let si = 0; si < n; si += block) {
@@ -56,7 +62,7 @@ export async function osrmMatrix(coords: LatLng[], opts: OsrmOptions = {}): Prom
         const destinations = dst.map((_, k) => src.length + k).join(";");
         url = `${base}/table/v1/${profile}/${coordString(req)}?annotations=duration,distance&sources=${sources}&destinations=${destinations}`;
       }
-      if (!first) await sleep(1100);
+      if (!first && delay > 0) await sleep(delay);
       first = false;
       const body = await getJson(url, timeoutMs);
       for (let a = 0; a < src.length; a++) {

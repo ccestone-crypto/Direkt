@@ -1,0 +1,454 @@
+/**
+ * Donation records (Step 7): the per-donation record, Form 8283 support, the
+ * SB 1383 monthly recovery table, and the CFO's annual projection.
+ *
+ * Pure functions over plain data, so the Next.js pages, the Base44 function and
+ * the CSV exports all produce the same numbers. Money comes from lib/deduction.ts.
+ */
+import {
+  applyEntityCap,
+  cents,
+  DEDUCTION_DISCLAIMER,
+  estimatedTaxSavings,
+  lineDeduction,
+  type CapResult,
+  type Carryforward,
+  type EntityType,
+  type LineResult,
+} from "./deduction.ts";
+import { CATEGORIES, type FoodCategory, type Restaurant, type SurplusItem } from "./types.ts";
+
+// ---------- input data ----------
+
+export interface HistoryReceiver {
+  id: string;
+  name: string;
+  address: string;
+  ein: string | null; // the donee's EIN; needed on the record and on Form 8283
+  kind: "meal_program" | "pantry";
+  contact?: string | null; // SB 1383 records need the organization's contact information
+  agreementOnFile?: boolean; // SB 1383: a contract or written agreement with this organization
+}
+
+export interface HistoryDonation {
+  id: string;
+  locationId: string;
+  receiverId: string;
+  date: string; // YYYY-MM-DD, date of contribution (delivery)
+  pickedUpAt: string;
+  deliveredAt: string;
+  safeHarbor: boolean;
+  items: SurplusItem[];
+  pickupTempF: number | null;
+  dropoffTempF: number | null;
+  receivedBy: string; // receiver's staff member who signed
+  acknowledgedAt: string;
+}
+
+export interface DonationHistory {
+  _note?: string;
+  demo: boolean; // true = synthetic; every record is watermarked and must never be filed
+  period: { from: string; to: string };
+  receivers: HistoryReceiver[];
+  donations: HistoryDonation[];
+}
+
+export interface DonorProfile {
+  legalName: string;
+  ein: string | null;
+  entityType: EntityType;
+  taxYear: number;
+  taxableIncome: number;
+  marginalRate: number;
+  carryforwards: Carryforward[];
+  /** Closely held or personal service C corps file Form 8283 above $500; other C corps above $5,000. Unknown = treated as closely held (stricter). */
+  closelyHeld?: boolean;
+  federalRate?: number; // default 21% for C corps
+  californiaRate?: number; // default 8.84% (CA franchise tax); CA allows only basis, not the enhanced amount
+}
+
+// ---------- the per-donation record ----------
+
+/**
+ * What the receiver signs on each record. Covers the donee statement for food inventory
+ * (26 CFR §1.170A-4A(b)(4)(i)(A)–(D)) and the contemporaneous written acknowledgment
+ * (IRC §170(f)(8); 26 CFR §1.170A-13(f)(2)). Must be in hand by the return's due date.
+ */
+export const DONEE_STATEMENT = [
+  "Received the food described on this record on the date shown.",
+  "No goods or services were provided in return for this contribution.",
+  "The donee is an organization described in IRC §501(c)(3) and is not a private foundation (other than an operating foundation).",
+  "The food will be used in compliance with IRC §170(e)(3): only for purposes related to the donee's exempt purpose, solely for the " +
+    "care of the ill, the needy or infants, and it will not be transferred in exchange for money, other property or services.",
+  "The donee will keep adequate books and records and make them available to the Internal Revenue Service on request.",
+];
+
+/** What the donor certifies (26 CFR §1.170A-4A(b)(5); IRC §170(e)(3)(C)(i)). */
+export const DONOR_CERTIFICATION = [
+  "The food was apparently wholesome food when donated.",
+  "The food complied with the Federal Food, Drug, and Cosmetic Act on the date of the contribution and for the 180 days before it.",
+];
+
+export const FMV_METHOD = "Menu price charged for the same item at or near the date of contribution (POS)";
+
+export interface RecordLine extends LineResult {
+  sku: string | null;
+  category: FoodCategory;
+  categoryLabel: string;
+  unit: string;
+  pounds: number;
+  fmv: number; // quantity × unitFmv
+}
+
+export interface DonationRecord {
+  id: string;
+  demo: boolean;
+  date: string;
+  donor: { legalName: string; ein: string | null; entityType: EntityType; location: { id: string; name: string; address: string } };
+  receiver: HistoryReceiver;
+  pickedUpAt: string;
+  deliveredAt: string;
+  lines: RecordLine[];
+  totals: { pounds: number; fmv: number; basis: number; deduction: number; excessOverBasis: number };
+  basisMethod: "actual" | "safe_harbor";
+  fmvMethod: string;
+  foodTypes: string[];
+  temperatures: { pickupF: number | null; dropoffF: number | null };
+  acknowledgment: { receivedBy: string; acknowledgedAt: string; statement: string[] };
+  donorCertification: string[];
+  disclaimer: string;
+}
+
+export function buildDonationRecord(
+  d: HistoryDonation,
+  ctx: { donor: DonorProfile; locations: Pick<Restaurant, "id" | "name" | "address">[]; receivers: HistoryReceiver[]; demo: boolean },
+): DonationRecord {
+  const loc = ctx.locations.find((l) => l.id === d.locationId);
+  const rcv = ctx.receivers.find((r) => r.id === d.receiverId);
+  if (!loc) throw new Error(`Donation ${d.id}: unknown location ${d.locationId}`);
+  if (!rcv) throw new Error(`Donation ${d.id}: unknown receiver ${d.receiverId}`);
+  const lines: RecordLine[] = d.items.map((it) => {
+    const l = lineDeduction({ name: it.name, quantity: it.quantity, unitBasis: it.unitBasis, unitFmv: it.unitFmv }, { safeHarbor: d.safeHarbor });
+    return {
+      ...l,
+      sku: it.sku,
+      category: it.category,
+      categoryLabel: CATEGORIES[it.category].label,
+      unit: it.unit,
+      pounds: it.pounds,
+      fmv: cents(it.unitFmv * it.quantity),
+    };
+  });
+  const sum = (f: (l: RecordLine) => number) => cents(lines.reduce((s, l) => s + f(l), 0));
+  return {
+    id: d.id,
+    demo: ctx.demo,
+    date: d.date,
+    donor: { legalName: ctx.donor.legalName, ein: ctx.donor.ein, entityType: ctx.donor.entityType, location: { id: loc.id, name: loc.name, address: loc.address } },
+    receiver: rcv,
+    pickedUpAt: d.pickedUpAt,
+    deliveredAt: d.deliveredAt,
+    lines,
+    totals: {
+      pounds: Math.round(lines.reduce((s, l) => s + l.pounds, 0) * 10) / 10,
+      fmv: sum((l) => l.fmv),
+      basis: sum((l) => l.cogsAdjustment),
+      deduction: sum((l) => l.deduction),
+      excessOverBasis: sum((l) => l.excessOverBasis),
+    },
+    basisMethod: d.safeHarbor ? "safe_harbor" : "actual",
+    fmvMethod: FMV_METHOD,
+    foodTypes: [...new Set(lines.map((l) => l.categoryLabel))],
+    temperatures: { pickupF: d.pickupTempF, dropoffF: d.dropoffTempF },
+    acknowledgment: { receivedBy: d.receivedBy, acknowledgedAt: d.acknowledgedAt, statement: DONEE_STATEMENT },
+    donorCertification: DONOR_CERTIFICATION,
+    disclaimer: DEDUCTION_DISCLAIMER,
+  };
+}
+
+export function buildAllRecords(history: DonationHistory, ctx: { donor: DonorProfile; locations: Pick<Restaurant, "id" | "name" | "address">[] }) {
+  return history.donations.map((d) => buildDonationRecord(d, { ...ctx, receivers: history.receivers, demo: history.demo }));
+}
+
+// ---------- SB 1383 monthly table ----------
+
+export interface Sb1383Row {
+  month: string; // YYYY-MM
+  locationName: string;
+  receiverName: string;
+  receiverKind: HistoryReceiver["kind"];
+  receiverAddress: string;
+  receiverContact: string | null;
+  agreementOnFile: boolean | null; // null = not recorded
+  pounds: number;
+  collections: number; // pickups that month
+  frequency: string; // e.g. "13 collections (≈3/week)"
+  foodTypes: string[];
+}
+
+/** Pounds, frequency and food types recovered per month, per location and receiving organization. */
+export function sb1383Monthly(records: DonationRecord[]): Sb1383Row[] {
+  const rows = new Map<string, Sb1383Row & { types: Set<string> }>();
+  for (const r of records) {
+    const month = r.date.slice(0, 7);
+    const key = `${month}|${r.donor.location.id}|${r.receiver.id}`;
+    let row = rows.get(key);
+    if (!row) {
+      row = {
+        month, locationName: r.donor.location.name, receiverName: r.receiver.name, receiverKind: r.receiver.kind,
+        receiverAddress: r.receiver.address, receiverContact: r.receiver.contact ?? null, agreementOnFile: r.receiver.agreementOnFile ?? null, pounds: 0, collections: 0, frequency: "", foodTypes: [], types: new Set() };
+      rows.set(key, row);
+    }
+    row.pounds += r.totals.pounds;
+    row.collections += 1;
+    for (const t of r.foodTypes) row.types.add(t);
+  }
+  return [...rows.values()]
+    .map(({ types, ...row }) => {
+      const weeks = daysInMonth(row.month) / 7;
+      return {
+        ...row,
+        pounds: Math.round(row.pounds * 10) / 10,
+        frequency: `${row.collections} collection${row.collections === 1 ? "" : "s"} (≈${Math.round((row.collections / weeks) * 10) / 10}/week)`,
+        foodTypes: [...types].sort(),
+      };
+    })
+    .sort((a, b) => a.month.localeCompare(b.month) || a.locationName.localeCompare(b.locationName) || a.receiverName.localeCompare(b.receiverName));
+}
+
+function daysInMonth(ym: string): number {
+  const [y, m] = ym.split("-").map(Number);
+  return new Date(Date.UTC(y, m, 0)).getUTCDate();
+}
+
+// ---------- CFO projection ----------
+
+export interface LocationProjection {
+  locationId: string;
+  name: string;
+  donations: number;
+  pounds: number;
+  periodDeduction: number;
+  annualDeduction: number;
+  annualBasis: number;
+  annualPounds: number;
+}
+
+export interface CfoProjection {
+  period: { from: string; to: string; days: number };
+  locations: LocationProjection[];
+  annualDeduction: number; // projected, before the 15% cap
+  annualPounds: number;
+  cap: CapResult; // the projected year run through the entity-level 15% cap
+  /** Federal: capped §170(e)(3) deduction × federal rate. California (C corps): basis only, ≤10% of income, × CA rate. */
+  savings: { federal: number; california: number; total: number; federalRate: number; californiaRate: number; californiaDeduction: number };
+  demo: boolean;
+}
+
+/** Annualize the history: each location's deduction per day × 365, then the entity-level cap. */
+export function cfoProjection(
+  records: DonationRecord[],
+  history: Pick<DonationHistory, "period" | "demo">,
+  donor: DonorProfile,
+  locations: Pick<Restaurant, "id" | "name">[],
+): CfoProjection {
+  const days = Math.round((Date.parse(history.period.to) - Date.parse(history.period.from)) / 86_400_000) + 1;
+  const scale = 365 / days;
+  const per = locations.map((l) => {
+    const mine = records.filter((r) => r.donor.location.id === l.id);
+    const periodDeduction = cents(mine.reduce((s, r) => s + r.totals.deduction, 0));
+    const periodBasis = mine.reduce((s, r) => s + r.totals.basis, 0);
+    const pounds = mine.reduce((s, r) => s + r.totals.pounds, 0);
+    return {
+      locationId: l.id,
+      name: l.name,
+      donations: mine.length,
+      pounds: Math.round(pounds),
+      periodDeduction,
+      annualDeduction: cents(periodDeduction * scale),
+      annualBasis: cents(periodBasis * scale),
+      annualPounds: Math.round(pounds * scale),
+    };
+  });
+  const annualDeduction = cents(per.reduce((s, l) => s + l.annualDeduction, 0));
+  const cap = applyEntityCap(annualDeduction, donor.taxableIncome, { year: donor.taxYear, entityType: donor.entityType, carryforwards: donor.carryforwards });
+  const isC = donor.entityType === "c_corp";
+  const federalRate = donor.federalRate ?? (isC ? 0.21 : donor.marginalRate);
+  const californiaRate = isC ? (donor.californiaRate ?? 0.0884) : 0;
+  // California taxable income isn't in the profile; federal taxable income stands in for the 10% limit.
+  const californiaDeduction = isC ? Math.min(per.reduce((s, l) => s + l.annualBasis, 0), donor.taxableIncome * 0.1) : 0;
+  const federal = estimatedTaxSavings(cap.allowed, federalRate);
+  const california = cents(californiaDeduction * californiaRate);
+  return {
+    period: { ...history.period, days },
+    locations: per.sort((a, b) => b.annualDeduction - a.annualDeduction),
+    annualDeduction,
+    annualPounds: per.reduce((s, l) => s + l.annualPounds, 0),
+    cap,
+    savings: { federal, california, total: cents(federal + california), federalRate, californiaRate, californiaDeduction: cents(californiaDeduction) },
+    demo: history.demo,
+  };
+}
+
+// ---------- CSV ----------
+
+export function toCsv(header: string[], rows: (string | number | null | undefined)[][]): string {
+  const cell = (v: unknown) => {
+    const s = v == null ? "" : String(v);
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  return [header, ...rows].map((r) => r.map(cell).join(",")).join("\n") + "\n";
+}
+
+export function sb1383Csv(rows: Sb1383Row[]): string {
+  return toCsv(
+    ["month", "location", "food_recovery_organization", "organization_type", "address", "contact", "written_agreement_on_file", "pounds_recovered", "collections", "frequency", "food_types"],
+    rows.map((r) => [r.month, r.locationName, r.receiverName, r.receiverKind, r.receiverAddress, r.receiverContact ?? "", r.agreementOnFile == null ? "not recorded" : r.agreementOnFile ? "yes" : "NO", r.pounds, r.collections, r.frequency, r.foodTypes.join("; ")]),
+  );
+}
+
+/** Every line of every donation: the detail a CPA or auditor asks for. */
+export function donationLinesCsv(records: DonationRecord[]): string {
+  return toCsv(
+    ["donation_id", "date", "location", "receiver", "receiver_ein", "item", "category", "quantity", "unit", "pounds", "unit_fmv", "fmv", "unit_basis", "basis", "basis_method", "deduction", "excess_over_basis", "received_by", "demo"],
+    records.flatMap((r) =>
+      r.lines.map((l) => [
+        r.id, r.date, r.donor.location.name, r.receiver.name, r.receiver.ein ?? "", l.name, l.categoryLabel, l.quantity, l.unit, l.pounds,
+        l.unitFmv, l.fmv, l.unitBasis, l.cogsAdjustment, l.basisMethod, l.deduction, l.excessOverBasis, r.acknowledgment.receivedBy, r.demo ? "DEMO" : "",
+      ]),
+    ),
+  );
+}
+
+// ---------- Form 8283 support ----------
+// Form 8283 instructions (Rev. 12/2025): food inventory (§1221(a)(1) property) goes in Section A at any
+// amount, with no qualified appraisal (IRC §170(f)(11)(A)(ii)(I)). Each contribution gets its own row with
+// its own date. Because the §170(e)(3) deduction is below FMV, column (h) carries the reduced amount and a
+// statement showing FMV and the computation is attached.
+
+const money = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
+
+export const HOW_ACQUIRED = "Purchase (ingredients bought and prepared as inventory for sale)";
+export const FMV_METHOD_8283 = "Comparable sales: the donor's own selling price for the same item (IRC §170(e)(3)(C)(v))";
+
+function describe(r: DonationRecord): string {
+  return `Food inventory, ${r.totals.pounds} lbs: ${r.lines.map((l) => `${l.quantity} ${l.unit} ${l.name}`).join("; ")}. Apparently wholesome, fit for human consumption.`;
+}
+
+/** One donation, laid out as its row on Form 8283 Section A, Part I, line 1. */
+export function form8283Line(r: DonationRecord): [string, string | null][] {
+  return [
+    ["(a) Donee name and address", `${r.receiver.name}, ${r.receiver.address}`],
+    ["Donee EIN (for your records)", r.receiver.ein],
+    ["(c) Description and condition", describe(r)],
+    ["(d) Date of the contribution", r.date],
+    ["(e) Date acquired by donor", `${r.date} (approximate: prepared or bought for this service)`],
+    ["(f) How acquired by donor", HOW_ACQUIRED],
+    ["(g) Donor's cost or adjusted basis", `${money(r.totals.basis)}${r.basisMethod === "safe_harbor" ? " (25% of FMV safe harbor, §170(e)(3)(C)(iv))" : ""}`],
+    ["(h) Fair market value, reduced to the deduction", `${money(r.totals.deduction)} (FMV ${money(r.totals.fmv)}; see reduction statement)`],
+    ["(i) Method used to determine FMV", FMV_METHOD_8283],
+  ];
+}
+
+export interface Form8283Row {
+  donationId: string;
+  doneeName: string;
+  doneeAddress: string;
+  doneeEin: string | null;
+  description: string;
+  date: string;
+  dateAcquired: string;
+  howAcquired: string;
+  basis: number;
+  fmv: number;
+  deduction: number; // goes in column (h), reduced from FMV
+  reduction: number; // fmv - deduction, explained on the reduction statement
+  excessOverBasis: number; // deduction - basis: the Form 8283 threshold measure for inventory
+  fmvMethod: string;
+}
+
+/** Every contribution in the tax year as a Form 8283 Section A row, in date order. */
+export function form8283Annual(records: DonationRecord[], taxYear: number): Form8283Row[] {
+  return records
+    .filter((r) => r.date.startsWith(String(taxYear)))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))
+    .map((r) => ({
+      donationId: r.id,
+      doneeName: r.receiver.name,
+      doneeAddress: r.receiver.address,
+      doneeEin: r.receiver.ein,
+      description: describe(r),
+      date: r.date,
+      dateAcquired: r.date,
+      howAcquired: HOW_ACQUIRED,
+      basis: r.totals.basis,
+      fmv: r.totals.fmv,
+      deduction: r.totals.deduction,
+      reduction: cents(r.totals.fmv - r.totals.deduction),
+      excessOverBasis: r.totals.excessOverBasis,
+      fmvMethod: FMV_METHOD_8283,
+    }));
+}
+
+export interface Form8283Requirement {
+  required: boolean;
+  threshold: number;
+  measure: number; // the year's deduction minus what would have been cost of goods sold
+  reason: string;
+  attach: string[]; // what goes with the return
+}
+
+/**
+ * Is Form 8283 required? For inventory, the test uses deduction minus COGS (26 CFR §1.170A-13(c)(1)(ii)),
+ * with similar items given during the year counted together. C corps other than closely held or personal
+ * service corps file only above $5,000; everyone else above $500.
+ */
+export function form8283Requirement(records: DonationRecord[], donor: DonorProfile, taxYear: number): Form8283Requirement {
+  const mine = records.filter((r) => r.date.startsWith(String(taxYear)));
+  const measure = cents(mine.reduce((s, r) => s + r.totals.excessOverBasis, 0));
+  const widelyHeldC = donor.entityType === "c_corp" && donor.closelyHeld === false;
+  const threshold = widelyHeldC ? 5000 : 500;
+  const required = measure > threshold;
+  const attach: string[] = [];
+  if (required) {
+    attach.push("Form 8283, Section A, one row per contribution (use continuation sheets as needed)");
+    attach.push("Statement for column (h): each contribution's FMV, the deduction claimed and how the reduction was computed (the reduction statement in this packet)");
+  } else if (mine.length) {
+    attach.push('Statement titled "Deduction for Donation of Inventory": contribution deduction, minus cost of goods sold if sold instead, equals the amount tested (in this packet)');
+  }
+  if (donor.entityType === "c_corp") {
+    attach.push("Form 1120 line 19 statement: the kind of property contributed (food inventory) and the method used to determine its FMV");
+  }
+  if (donor.entityType === "s_corp" || donor.entityType === "partnership") {
+    attach.push("A copy of the completed Form 8283 to each shareholder or partner with their Schedule K-1");
+  }
+  const who = widelyHeldC ? "a C corporation that isn't closely held or a personal service corporation" : donor.entityType === "c_corp" ? "a closely held (or personal service) C corporation" : "this entity type";
+  return {
+    required,
+    threshold,
+    measure,
+    reason: `Deduction minus cost of goods sold for the year's food inventory is ${money(measure)}; the threshold for ${who} is ${money(threshold)}.` +
+      (donor.entityType === "c_corp" && donor.closelyHeld === undefined ? " Ownership not recorded, so the stricter $500 threshold is used." : ""),
+    attach,
+  };
+}
+
+export function form8283Csv(rows: Form8283Row[]): string {
+  return toCsv(
+    ["donation_id", "a_donee_name", "a_donee_address", "donee_ein", "c_description_and_condition", "d_date_of_contribution", "e_date_acquired", "f_how_acquired",
+      "g_cost_or_adjusted_basis", "h_amount_claimed_reduced_from_fmv", "fmv_before_reduction", "reduction", "i_fmv_method", "excess_over_basis"],
+    rows.map((r) => [r.donationId, r.doneeName, r.doneeAddress, r.doneeEin ?? "", r.description, r.date, r.dateAcquired, r.howAcquired, r.basis, r.deduction, r.fmv, r.reduction, r.fmvMethod, r.excessOverBasis]),
+  );
+}
+
+// ---------- California ----------
+
+/**
+ * California corporations don't get the enhanced deduction: the deduction is limited to the adjusted basis of
+ * the property and to 10% of California net income (FTB Form 100 instructions, line 14; R&TC §24357).
+ */
+export function californiaCorporateDeduction(records: DonationRecord[], californiaNetIncome: number) {
+  const basis = cents(records.reduce((s, r) => s + r.totals.basis, 0));
+  const limit = cents(Math.max(0, californiaNetIncome) * 0.1);
+  return { basis, limit, allowed: Math.min(basis, limit) };
+}
