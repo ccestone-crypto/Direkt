@@ -1,11 +1,20 @@
 {
   "name": "direkt",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=23.6" },
+  "description": "Direkt: food donation routing, deductions and records for San Francisco restaurants",
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
+    "test": "node --test \"lib/**/*.test.ts\" \"tests/**/*.test.ts\"",
     "routing:demo": "node scripts/demo-routing.ts",
     "routing:offline": "node scripts/demo-routing.ts --offline",
-    "test": "node --test tests/routing.test.ts"
+    "fetch:restaurants": "node scripts/fetch-restaurants.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
   }
 }

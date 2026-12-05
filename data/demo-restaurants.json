@@ -1,0 +1,852 @@
+{
+ "meta": {
+  "generatedAt": "2026-12-05T21:26:17.535Z",
+  "sources": [
+   "https://data.sf.gov/resource/g8m3-pdis.json (Registered Business Locations)",
+   "https://data.sf.gov/resource/tvy3-wexg.json (Health Inspections 2023–Present)"
+  ],
+  "notes": "NAICS codes are self-reported and unverified (Prop M). Inspection matches are by address and name, so some are wrong. Safety uses inspections from the last 12 months."
+ },
+ "restaurants": [
+  {
+   "id": "1376669-12-241-1164795",
+   "name": "Cake Coquette Inc.",
+   "owner": "Cake Coquette Inc.",
+   "address": "1501 Cortland Ave",
+   "zip": "94110",
+   "neighborhood": "Bernal Heights",
+   "lat": 37.739889,
+   "lng": -122.4093825,
+   "naics": "722320",
+   "segment": "caterer",
+   "permitType": "H30R - CATERING FACILITIES",
+   "inspection": {
+    "lastDate": "2026-11-04",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "1219215-04-191-1100929",
+   "name": "Breakthrough Sushi",
+   "owner": "Cradix LLC",
+   "address": "100 Pine St Ste 1250",
+   "zip": "94111",
+   "neighborhood": "Financial District/South Beach",
+   "lat": 37.792647,
+   "lng": -122.398983,
+   "naics": "722320",
+   "segment": "caterer",
+   "permitType": "H24 - RESTAURANT UNDER 1,000 SQFT",
+   "inspection": {
+    "lastDate": "2025-03-03",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "1296875-02-221-0440731",
+   "name": "Tonic Beverage Catering",
+   "owner": "The Fire Society LLC",
+   "address": "2565 3rd St",
+   "zip": "94107",
+   "neighborhood": "Potrero Hill",
+   "lat": 37.756953,
+   "lng": -122.3879895,
+   "naics": "722320",
+   "segment": "caterer",
+   "permitType": "H30 - CATERING FACILITIES",
+   "inspection": {
+    "lastDate": "2024-07-02",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "0164162-05-001-0164162",
+   "name": "Events Mgmt@de Young Museum",
+   "owner": "Events Management Inc",
+   "address": "50 Hagiwara Tea Garden Dr",
+   "zip": "94118",
+   "neighborhood": "Golden Gate Park",
+   "lat": 37.771686,
+   "lng": -122.4682965,
+   "naics": "722320",
+   "segment": "caterer",
+   "permitType": "H26 - RESTAURANT OVER 2,000 SQFT",
+   "inspection": {
+    "lastDate": "2025-05-16",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "1408556-01-261-1177518",
+   "name": "Homey Kitchen",
+   "owner": "Wok Chop LLC",
+   "address": "1946 Market St",
+   "zip": "94102",
+   "neighborhood": "Hayes Valley",
+   "lat": 37.770309,
+   "lng": -122.4257085,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H24 - RESTAURANT UNDER 1,000 SQFT",
+   "inspection": {
+    "lastDate": "2025-08-29",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "0459107-01-001-0459107",
+   "name": "Amphawa Thai Noodle House",
+   "owner": "Amphawa Inc",
+   "address": "5020 Geary Blvd",
+   "zip": "94118",
+   "neighborhood": "Outer Richmond",
+   "lat": 37.780857,
+   "lng": -122.4731745,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H25 - RESTAURANT 1,000 - 2,000 SQFT",
+   "inspection": {
+    "lastDate": "2025-06-30",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "1436808-11-261-1186065",
+   "name": "Taku",
+   "owner": "Takuma & Co. LLC",
+   "address": "1608 Polk St",
+   "zip": "94109",
+   "neighborhood": "Nob Hill",
+   "lat": 37.791711,
+   "lng": -122.4207765,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H26 - RESTAURANT OVER 2,000 SQFT",
+   "inspection": {
+    "lastDate": "2025-04-30",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "0456699-03-001-0456699",
+   "name": "Inca Blu",
+   "owner": "Lumat Inc",
+   "address": "1001 S Van Ness Ave",
+   "zip": "94110",
+   "neighborhood": "Mission",
+   "lat": 37.757043,
+   "lng": -122.4164385,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H26 - RESTAURANT OVER 2,000 SQFT",
+   "inspection": {
+    "lastDate": "2025-05-09",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "1323631-02-231-1142830",
+   "name": "Taniku Llc",
+   "owner": "Taniku LLC",
+   "address": "1035 Geary St Fl Etc",
+   "zip": "94109",
+   "neighborhood": "Tenderloin",
+   "lat": 37.785794234,
+   "lng": -122.420354105,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H24 - RESTAURANT UNDER 1,000 SQFT",
+   "inspection": {
+    "lastDate": "2025-11-19",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "0430835-01-001-0430835",
+   "name": "Domo",
+   "owner": "Lucus Ventures Inc",
+   "address": "511 Laguna St",
+   "zip": "94102",
+   "neighborhood": "Hayes Valley",
+   "lat": 37.775862,
+   "lng": -122.426325,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H24 - RESTAURANT UNDER 1,000 SQFT",
+   "inspection": {
+    "lastDate": "2025-03-07",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "0412971-01-001-0412971",
+   "name": "Pho Tan Hoa Inc",
+   "owner": "Pho Tan Hoa Inc",
+   "address": "431 Jones St",
+   "zip": "94102",
+   "neighborhood": "Tenderloin",
+   "lat": 37.785366,
+   "lng": -122.41314,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H25R - RESTAURANT 1,000 - 2,000 SQFT",
+   "inspection": {
+    "lastDate": "2026-10-13",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "0355247-02-001-0355247",
+   "name": "Samila Thai Restaurant",
+   "owner": "Patpong Thai Cuisine Inc",
+   "address": "2415 Clement St",
+   "zip": "94121",
+   "neighborhood": "Outer Richmond",
+   "lat": 37.781766,
+   "lng": -122.4852255,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H102 - Community Event Food Vendor - High Hazard",
+   "inspection": {
+    "lastDate": "2025-03-11",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "1220017-04-191-1101290",
+   "name": "Palette Tea House",
+   "owner": "Palette Gs LLC",
+   "address": "900 North Point Street B201a",
+   "zip": "94109",
+   "neighborhood": "Russian Hill",
+   "lat": 37.805535,
+   "lng": -122.4231975,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H26 - RESTAURANT OVER 2,000 SQFT",
+   "inspection": {
+    "lastDate": "2025-05-14",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "1370142-09-241-1146180",
+   "name": "Jules",
+   "owner": "Jules Pizza LLC",
+   "address": "237 Fillmore St",
+   "zip": "94117",
+   "neighborhood": "Hayes Valley",
+   "lat": 37.77183,
+   "lng": -122.430537,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H25 - RESTAURANT 1,000 - 2,000 SQFT",
+   "inspection": {
+    "lastDate": "2025-05-13",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "1387651-05-251-1122461",
+   "name": "Ajisho-Usa Llc",
+   "owner": "Ajisho Usa LLC",
+   "address": "167 Leland Ave",
+   "zip": "94134",
+   "neighborhood": "Visitacion Valley",
+   "lat": 37.712241,
+   "lng": -122.4070425,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H25 - RESTAURANT 1,000 - 2,000 SQFT",
+   "inspection": {
+    "lastDate": "2024-12-17",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "1045682-11-151-1021395",
+   "name": "Clay Oven Indian Cuisine",
+   "owner": "Appam Sf Corporation",
+   "address": "1689 Church St",
+   "zip": "94131",
+   "neighborhood": "Noe Valley",
+   "lat": 37.743912,
+   "lng": -122.426388,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H25 - RESTAURANT 1,000 - 2,000 SQFT",
+   "inspection": {
+    "lastDate": "2025-03-19",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "1345955-11-231-1152148",
+   "name": "Early To Rise",
+   "owner": "Early To Rise 1 LLC",
+   "address": "1801 Mcallister St",
+   "zip": "94115",
+   "neighborhood": null,
+   "lat": 37.777194000001,
+   "lng": -122.441944500002,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H26 - RESTAURANT OVER 2,000 SQFT",
+   "inspection": {
+    "lastDate": "2024-03-25",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "1392538-06-251-1129532",
+   "name": "The Lucky Spot Vieni Vieni",
+   "owner": "Highfield Hospitality",
+   "address": "1431 Stockton St",
+   "zip": "94133",
+   "neighborhood": "Chinatown",
+   "lat": 37.798875,
+   "lng": -122.409117,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H87R- BARS/TAVERNS W/FOOD PREP",
+   "inspection": {
+    "lastDate": "2026-05-27",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "0421098-01-001-0421098",
+   "name": "Pho #1",
+   "owner": "Fong Nga Hang",
+   "address": "2571 San Bruno Ave",
+   "zip": "94134",
+   "neighborhood": "Portola",
+   "lat": 37.72935,
+   "lng": -122.4040185,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H26R - RESTAURANT OVER 2,000 SQFT",
+   "inspection": {
+    "lastDate": "2026-09-09",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "1252335-05-201-0486235",
+   "name": "Devils Teeth Inc.",
+   "owner": "Devil's Teeth Inc",
+   "address": "3619 Balboa St",
+   "zip": "94121",
+   "neighborhood": "Outer Richmond",
+   "lat": 37.775457,
+   "lng": -122.4977265,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H25R - RESTAURANT 1,000 - 2,000 SQFT",
+   "inspection": {
+    "lastDate": "2026-09-09",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "1329633-04-231-1140857",
+   "name": "Castro Indian Restaurant & Bar",
+   "owner": "F & S Restaurant Group Inc",
+   "address": "468 Castro St",
+   "zip": "94114",
+   "neighborhood": "Castro/Upper Market",
+   "lat": 37.761408,
+   "lng": -122.435424,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H26 - RESTAURANT OVER 2,000 SQFT",
+   "inspection": {
+    "lastDate": "2025-01-17",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "1365119-07-241-1159941",
+   "name": "Noriega Star Restaurant X&c",
+   "owner": "Noriega Star Restaurant X&C Inc",
+   "address": "2547 Noriega St",
+   "zip": "94122",
+   "neighborhood": "Sunset/Parkside",
+   "lat": 37.753326,
+   "lng": -122.4910575,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H26R - RESTAURANT OVER 2,000 SQFT",
+   "inspection": {
+    "lastDate": "2026-04-29",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "1191467-06-181-1087893",
+   "name": "#1 Verjus Cave, #2 Verjus",
+   "owner": "Verjus, LLC",
+   "address": "550 Washington St",
+   "zip": "94111",
+   "neighborhood": "Chinatown",
+   "lat": 37.795743,
+   "lng": -122.4027045,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H26R - RESTAURANT OVER 2,000 SQFT",
+   "inspection": {
+    "lastDate": "2026-05-26",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "1300804-03-221-1133440",
+   "name": "Fumi Curry & Ramen",
+   "owner": "Golden Curry LLC",
+   "address": "3303 Mission St",
+   "zip": "94110",
+   "neighborhood": "Bernal Heights",
+   "lat": 37.743975,
+   "lng": -122.4205245,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H25 - RESTAURANT 1,000 - 2,000 SQFT",
+   "inspection": {
+    "lastDate": "2025-05-06",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "1258866-08-201-0957227",
+   "name": "Tsunami Panhandle",
+   "owner": "Tsunami Panhandle Inc",
+   "address": "1300 Fulton St",
+   "zip": "94117",
+   "neighborhood": "Western Addition",
+   "lat": 37.776996,
+   "lng": -122.4384435,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H25R - RESTAURANT 1,000 - 2,000 SQFT",
+   "inspection": {
+    "lastDate": "2026-04-14",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "0939962-02-001-0939962",
+   "name": "Biscuits And Blues",
+   "owner": "Chichi Beignet Inc",
+   "address": "401 Mason St",
+   "zip": "94102",
+   "neighborhood": "Tenderloin",
+   "lat": 37.787301,
+   "lng": -122.410152,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H26R - RESTAURANT OVER 2,000 SQFT",
+   "inspection": {
+    "lastDate": "2026-10-01",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "1358862-04-241-1157596",
+   "name": "Lion",
+   "owner": "Raion Group Inc",
+   "address": "301 West Portal Ave",
+   "zip": "94127",
+   "neighborhood": "West of Twin Peaks",
+   "lat": 37.737684,
+   "lng": -122.4689355,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H25R - RESTAURANT 1,000 - 2,000 SQFT",
+   "inspection": {
+    "lastDate": "2026-07-22",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "1395685-07-251-1172772",
+   "name": "Restaurant Naides",
+   "owner": "Kili Hospitality Group LLC",
+   "address": "708 Bush St",
+   "zip": "94108",
+   "neighborhood": "Nob Hill",
+   "lat": 37.790160928,
+   "lng": -122.40903135,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H25R - RESTAURANT 1,000 - 2,000 SQFT",
+   "inspection": {
+    "lastDate": "2026-09-24",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "0486960-01-001-0486960",
+   "name": "Golden Era Vegan Restaurant",
+   "owner": "Noble Thoughts Inc",
+   "address": "395 Golden Gate Ave",
+   "zip": "94102",
+   "neighborhood": "Tenderloin",
+   "lat": 37.781226,
+   "lng": -122.4166635,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H26 - RESTAURANT OVER 2,000 SQFT",
+   "inspection": {
+    "lastDate": "2025-05-08",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "1004360-08-141-1002752",
+   "name": "Lazy Bear",
+   "owner": "Anagram Restaurant Group LLC",
+   "address": "3416 19th St",
+   "zip": "94110",
+   "neighborhood": "Mission",
+   "lat": 37.760418,
+   "lng": -122.4197055,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H26 - RESTAURANT OVER 2,000 SQFT",
+   "inspection": {
+    "lastDate": "2024-11-19",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "1318895-11-221-1100172",
+   "name": "Echigo Home Cook",
+   "owner": "Bistro Lovessy, LLC",
+   "address": "870 Valencia St",
+   "zip": "94110",
+   "neighborhood": "Mission",
+   "lat": 37.758987,
+   "lng": -122.4216495,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H25 - RESTAURANT 1,000 - 2,000 SQFT",
+   "inspection": {
+    "lastDate": "2025-12-04",
+    "lastStatus": "Conditional Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "1213021-02-191-0450593",
+   "name": "O' By Claude Le Tohic",
+   "owner": "Alexander's Steakhouse Inc",
+   "address": "165 O'farrell St",
+   "zip": "94102",
+   "neighborhood": "Financial District/South Beach",
+   "lat": 37.78623,
+   "lng": -122.407362,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H26R - RESTAURANT OVER 2,000 SQFT",
+   "inspection": {
+    "lastDate": "2026-04-29",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "1397326-08-251-1173392",
+   "name": "Marcel Cafe",
+   "owner": "Biyu Situ",
+   "address": "1101 Taraval St",
+   "zip": "94116",
+   "neighborhood": "Sunset/Parkside",
+   "lat": 37.742787,
+   "lng": -122.478165,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H24 - RESTAURANT UNDER 1,000 SQFT",
+   "inspection": {
+    "lastDate": "2025-04-11",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "1156814-08-171-1074286",
+   "name": "Ippudo",
+   "owner": "Ippudo Ca LLC",
+   "address": "18 Yerba Buena Ln",
+   "zip": "94103",
+   "neighborhood": "Financial District/South Beach",
+   "lat": 37.786032,
+   "lng": -122.4045045,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H26 - RESTAURANT OVER 2,000 SQFT",
+   "inspection": {
+    "lastDate": "2024-07-16",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "0309757-04-001-0309757",
+   "name": "Al-Masri Egyptian Restaurant",
+   "owner": "Molthen Susan F",
+   "address": "4031 Balboa St",
+   "zip": "94121",
+   "neighborhood": "Outer Richmond",
+   "lat": 37.77525,
+   "lng": -122.502159,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H25 - RESTAURANT 1,000 - 2,000 SQFT",
+   "inspection": {
+    "lastDate": "2026-02-19",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "1178314-02-181-1083312",
+   "name": "Z Zoul Cafe",
+   "owner": "Elgaali, Aref",
+   "address": "295 Eddy St",
+   "zip": "94102",
+   "neighborhood": "Tenderloin",
+   "lat": 37.783737,
+   "lng": -122.412276,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H25R - RESTAURANT 1,000 - 2,000 SQFT",
+   "inspection": {
+    "lastDate": "2026-07-30",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "0173398-01-001-0173398",
+   "name": "New Delhi Restaurant",
+   "owner": "New Delhi Restaurant Inc",
+   "address": "160 Ellis St",
+   "zip": "94102",
+   "neighborhood": "Tenderloin",
+   "lat": 37.785465,
+   "lng": -122.4090135,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H26R - RESTAURANT OVER 2,000 SQFT",
+   "inspection": {
+    "lastDate": "2026-10-26",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 1,
+    "conditionalLast12mo": 0
+   },
+   "safety": "blocked",
+   "preparedFoodAllowed": false
+  },
+  {
+   "id": "0444589-02-001-0444589",
+   "name": "Indian Oven",
+   "owner": "J Malhi (Sf) Corporation",
+   "address": "233 Fillmore St",
+   "zip": "94117",
+   "neighborhood": "Hayes Valley",
+   "lat": 37.771695,
+   "lng": -122.4306405,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H26R - RESTAURANT OVER 2,000 SQFT",
+   "inspection": {
+    "lastDate": "2026-11-24",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 1,
+    "conditionalLast12mo": 0
+   },
+   "safety": "blocked",
+   "preparedFoodAllowed": false
+  },
+  {
+   "id": "1373619-10-241-1162570",
+   "name": "Sammy\"s On 2nd",
+   "owner": "Hanna 84 Inc",
+   "address": "84 2nd Street St",
+   "zip": "94105",
+   "neighborhood": "Financial District/South Beach",
+   "lat": 37.788111,
+   "lng": -122.4003015,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H07R - RETAIL MKTS W/FOOD PREP (UNDER 5001)",
+   "inspection": {
+    "lastDate": "2026-12-02",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 1
+   },
+   "safety": "caution",
+   "preparedFoodAllowed": false
+  },
+  {
+   "id": "1310049-07-221-1137038",
+   "name": "Fung Wong Sf Inc",
+   "owner": "Fung Wong Sf Inc",
+   "address": "2500 Noriega St",
+   "zip": "94122",
+   "neighborhood": "Sunset/Parkside",
+   "lat": 37.753812,
+   "lng": -122.4905985,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H26R - RESTAURANT OVER 2,000 SQFT",
+   "inspection": {
+    "lastDate": "2026-08-18",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 1
+   },
+   "safety": "caution",
+   "preparedFoodAllowed": false
+  }
+ ]
+}
