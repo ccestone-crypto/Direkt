@@ -24,6 +24,14 @@
 //   volunteerExport{ log, format: "html"|"csv" }                → { fileName, mimeType, content } for download
 //   volunteerSummary { logs, driverId }                          → total / verified / pending hours
 //   (signOff must be called only by the receiver's staff. Check the Base44 user before calling.)
+//   createOrders   { offer, now? }                              → Order[] (call once an offer is accepted)
+//   cancelOrders   { orders, offerId, reason }                  → Order[] (on decline / expiry / reroute)
+//   orderView      { orders, role: "driver"|"restaurant"|"receiver", id } → that party's view (others' codes hidden)
+//   arrive         { order, where: "pickup"|"dropoff", gps?, now? } → Order
+//   handoff        { order, code, now? }                        → { ok, order, error? } restaurant enters/scans the driver's code
+//   pickup         { trip, order, evidence: { actualLbs, tempF?, photoUrl? }, now? } → { trip, order }
+//   dropoff        { trip, order, pin, evidence: { signedBy, tempF?, photoUrl? }, now? } → { ok, trip?, order, error? }
+//   Never send stored Orders straight to a client: always go through orderView, which hides the other parties' codes.
 //
 // Live traffic: dispatch/respond/expire use traffic-aware travel times whenever the function
 // has a GOOGLE_MAPS_API_KEY or TOMTOM_API_KEY secret. Send options.traffic = false to skip it,
@@ -43,6 +51,17 @@ import {
 } from "../../lib/drivers.ts";
 import { supplierManifest } from "../../lib/manifest.ts";
 import { buildDispatchView } from "../../lib/dispatch.ts";
+import {
+  cancelOrders,
+  completeDropoff,
+  completePickup,
+  confirmHandoff,
+  driverView,
+  markArrived,
+  ordersFromOffer,
+  receiverView,
+  restaurantView,
+} from "../../lib/orders.ts";
 import { annualOutlook, capacityPlan, forecastRange, preventionHints, upcomingSpikes } from "../../lib/forecast.ts";
 import {
   signOff,
@@ -123,6 +142,34 @@ export async function handle(body: any, ctx: HandleContext = {}): Promise<unknow
     }
     case "volunteerSummary":
       return volunteerHoursSummary(body.logs, body.driverId);
+    case "createOrders":
+      return ordersFromOffer(body.offer, body.now);
+    case "cancelOrders":
+      return cancelOrders(body.orders, body.offerId, body.reason ?? "reassigned", body.now);
+    case "orderView": {
+      const view = { driver: driverView, restaurant: restaurantView, receiver: receiverView }[body.role as "driver" | "restaurant" | "receiver"];
+      if (!view) throw new Error('role must be "driver", "restaurant" or "receiver"');
+      return view(body.orders, body.id);
+    }
+    case "arrive":
+      return markArrived(body.order, body.where, body.gps, body.now);
+    case "handoff":
+      // Wrong codes come back with the updated attempt count so the app can save it.
+      try {
+        return { ok: true, order: confirmHandoff(body.order, body.code, body.now) };
+      } catch (err: any) {
+        if (!err.order) throw err;
+        return { ok: false, order: err.order, error: err.message };
+      }
+    case "pickup":
+      return completePickup(body.trip, body.order, body.evidence ?? {}, body.now);
+    case "dropoff":
+      try {
+        return { ok: true, ...completeDropoff(body.trip, body.order, String(body.pin ?? ""), body.evidence ?? {}, body.now) };
+      } catch (err: any) {
+        if (!err.order) throw err;
+        return { ok: false, order: err.order, error: err.message };
+      }
     default:
       throw new Error(`Unknown action "${body?.action}"`);
   }

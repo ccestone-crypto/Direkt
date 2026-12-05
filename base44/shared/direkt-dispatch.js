@@ -157,8 +157,8 @@ function range(a, b) {
 var MAX_SLICES = 12;
 async function fetchTrafficSlices(coords, o) {
   if (!o.apiKey) throw new Error(`No API key for ${o.provider} traffic`);
-  const step = Math.max(15, o.stepMin ?? 60);
-  const count = Math.min(MAX_SLICES, Math.floor(Math.max(0, o.toMin - o.fromMin) / step) + 1);
+  const step2 = Math.max(15, o.stepMin ?? 60);
+  const count = Math.min(MAX_SLICES, Math.floor(Math.max(0, o.toMin - o.fromMin) / step2) + 1);
   const tz = o.timeZone ?? "America/Los_Angeles";
   const now2 = o.now ?? /* @__PURE__ */ new Date();
   const doFetch = o.fetch ?? fetch;
@@ -167,7 +167,7 @@ async function fetchTrafficSlices(coords, o) {
   let lastAt = "";
   let last;
   for (let k = 0; k < count; k++) {
-    const at = localToDate(o.serviceDate, o.fromMin + k * step, tz);
+    const at = localToDate(o.serviceDate, o.fromMin + k * step2, tz);
     const depart = at.getTime() <= now2.getTime() + 6e4 ? "now" : at.toISOString();
     if (!(depart === "now" && lastAt === "now" && last)) {
       last = o.provider === "google" ? await googleMatrix(coords, depart, o.apiKey, doFetch) : await tomtomMatrix(coords, depart, o.apiKey, doFetch);
@@ -176,7 +176,7 @@ async function fetchTrafficSlices(coords, o) {
     minutes.push(last.minutes);
     miles ??= last.miles;
   }
-  return { provider: o.provider, startMin: o.fromMin, stepMin: step, minutes, fetchedAt: now2.toISOString(), miles };
+  return { provider: o.provider, startMin: o.fromMin, stepMin: step2, minutes, fetchedAt: now2.toISOString(), miles };
 }
 function withTraffic(base, t) {
   const n = base.coords.length;
@@ -313,8 +313,8 @@ async function planRoutes(input, options = {}) {
 function trafficSpan(model, stepMin = 60) {
   const fromMin = Math.min(...model.shiftStart);
   const toMin = Math.max(fromMin, Math.min(Math.max(...model.shiftEnd), Math.max(...model.nodes.map((n) => n.close).filter(Number.isFinite))));
-  const step = Math.max(stepMin, Math.ceil((toMin - fromMin) / 11 / 15) * 15);
-  return { fromMin, toMin, stepMin: step };
+  const step2 = Math.max(stepMin, Math.ceil((toMin - fromMin) / 11 / 15) * 15);
+  return { fromMin, toMin, stepMin: step2 };
 }
 function parseTime(s) {
   const m = /^(\d{1,2}):(\d{2})$/.exec(s.trim());
@@ -1368,6 +1368,154 @@ function boundsOf(points) {
   return [[s, w], [n, e]];
 }
 
+// lib/orders.ts
+var ARRIVAL_RADIUS_MILES = 0.15;
+var MAX_CODE_ATTEMPTS = 5;
+var CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+function ordersFromOffer(offer, now2 = (/* @__PURE__ */ new Date()).toISOString()) {
+  if (offer.status !== "accepted") throw new Error("Create orders only for accepted offers");
+  const jobs = [...new Set(offer.route.stops.map((s) => s.jobId))];
+  return jobs.map((jobId) => {
+    const p = offer.route.stops.find((s) => s.jobId === jobId && s.type === "pickup");
+    const d = offer.route.stops.find((s) => s.jobId === jobId && s.type === "dropoff");
+    return {
+      id: `ord-${offer.id}-${jobId}`,
+      orderNumber: `DK-${randomCode(4)}`,
+      offerId: offer.id,
+      tripId: `trip-${offer.id}`,
+      jobId,
+      batchId: p.batchId,
+      description: p.description,
+      lbs: p.lbs,
+      temp: p.temp,
+      driverId: offer.driverId,
+      vehicleLabel: offer.route.vehicleLabel,
+      carrier: offer.route.carrier,
+      volunteer: offer.volunteer,
+      pickup: { siteId: p.siteId, name: p.siteName, address: p.address, lat: p.lat, lng: p.lng, eta: p.serviceStart, window: `${p.window.start}\u2013${p.window.end}` },
+      dropoff: { siteId: d.siteId, name: d.siteName, address: d.address, lat: d.lat, lng: d.lng, eta: d.serviceStart, window: `${d.window.start}\u2013${d.window.end}` },
+      pickupCode: randomCode(6),
+      dropoffPin: randomDigits(4),
+      status: "assigned",
+      failedAttempts: 0,
+      history: [{ at: now2, by: "system", type: "assigned", note: `${offer.route.vehicleLabel} (${offer.route.carrier})` }]
+    };
+  });
+}
+function cancelOrders(orders, offerId, reason, now2 = (/* @__PURE__ */ new Date()).toISOString()) {
+  return orders.map(
+    (o) => o.offerId === offerId && !["delivered", "cancelled"].includes(o.status) ? { ...o, status: "cancelled", history: [...o.history, { at: now2, by: "system", type: "cancelled", note: reason }] } : o
+  );
+}
+function markArrived(order, where, gps, now2 = (/* @__PURE__ */ new Date()).toISOString()) {
+  const from = where === "pickup" ? "assigned" : "picked_up";
+  const to = where === "pickup" ? "driver_arrived_pickup" : "driver_arrived_dropoff";
+  assertStatus(order, [from, to]);
+  if (order.status === to) return order;
+  const site = where === "pickup" ? order.pickup : order.dropoff;
+  if (gps) {
+    const miles = haversineMiles(gps, site);
+    if (miles > ARRIVAL_RADIUS_MILES) throw new Error(`You're ${miles.toFixed(2)} mi from ${site.name}. Get closer before checking in.`);
+  }
+  return step(order, to, "driver", `arrived_${where}`, now2, gps ? `GPS ${gps.lat.toFixed(5)},${gps.lng.toFixed(5)}` : void 0);
+}
+function confirmHandoff(order, enteredCode, now2 = (/* @__PURE__ */ new Date()).toISOString()) {
+  assertStatus(order, ["driver_arrived_pickup", "assigned"]);
+  return checkCode(order, normalize(enteredCode) === order.pickupCode, "handed_off", "restaurant", "handoff", now2, "Pickup code doesn't match this order");
+}
+function completePickup(trip, order, evidence, now2 = (/* @__PURE__ */ new Date()).toISOString()) {
+  if (order.status !== "handed_off") throw new Error("The restaurant hasn't confirmed the handoff yet (pickup code)");
+  const stop = trip.stops.find((s) => s.jobId === order.jobId && s.type === "pickup");
+  if (!stop || trip.id !== order.tripId) throw new Error("This order isn't on this trip");
+  const t = confirmStop(trip, stop.seq, evidence, now2);
+  const done = t.stops.find((s) => s.seq === stop.seq);
+  return { trip: t, order: step(order, "picked_up", "driver", "loaded", now2, `${evidence.actualLbs} lbs${done.flags.length ? `; ${done.flags.join("; ")}` : ""}`) };
+}
+function completeDropoff(trip, order, pin, evidence, now2 = (/* @__PURE__ */ new Date()).toISOString()) {
+  assertStatus(order, ["driver_arrived_dropoff", "picked_up"]);
+  const checked = checkCode(order, pin.trim() === order.dropoffPin, "delivered", "driver", "delivered", now2, "Delivery PIN doesn't match. Ask the food program's staff for the PIN on their screen");
+  const stop = trip.stops.find((s) => s.jobId === order.jobId && s.type === "dropoff");
+  if (!stop || trip.id !== order.tripId) throw new Error("This order isn't on this trip");
+  const t = confirmStop(trip, stop.seq, evidence, now2);
+  return { trip: t, order: checked };
+}
+function driverView(orders, driverId) {
+  return orders.filter((o) => o.driverId === driverId && o.status !== "cancelled").map((o) => ({
+    ...strip(o),
+    pickupCode: ["assigned", "driver_arrived_pickup"].includes(o.status) ? o.pickupCode : void 0,
+    pickupQr: ["assigned", "driver_arrived_pickup"].includes(o.status) ? qrPayload(o) : void 0,
+    next: nextStep(o, "driver")
+  }));
+}
+function restaurantView(orders, siteId) {
+  return orders.filter((o) => o.pickup.siteId === siteId && o.status !== "cancelled").map((o) => ({ ...strip(o), next: nextStep(o, "restaurant") }));
+}
+function receiverView(orders, siteId) {
+  return orders.filter((o) => o.dropoff.siteId === siteId && o.status !== "cancelled").map((o) => ({
+    ...strip(o),
+    dropoffPin: o.status === "delivered" ? void 0 : o.dropoffPin,
+    next: nextStep(o, "receiver")
+  }));
+}
+function qrPayload(o) {
+  return `direkt:pickup:${o.id}:${o.pickupCode}`;
+}
+function parseQr(payload) {
+  const m = /^direkt:pickup:(.+):([A-Z0-9]{6})$/.exec(payload.trim());
+  return m ? { orderId: m[1], code: m[2] } : null;
+}
+function nextStep(o, who) {
+  const steps = {
+    assigned: { driver: `Head to ${o.pickup.name} (ETA ${o.pickup.eta})`, restaurant: `Driver on the way (ETA ${o.pickup.eta}). Stage ${o.lbs} lbs`, receiver: `Scheduled. Arriving ~${o.dropoff.eta}` },
+    driver_arrived_pickup: { driver: `Show code to staff for ${o.orderNumber}`, restaurant: `Driver is here. Enter or scan their code for ${o.orderNumber}`, receiver: "Driver is at the restaurant" },
+    handed_off: { driver: "Weigh, check temperature, confirm pickup", restaurant: "Handed off. Driver loading", receiver: "Food handed off to driver" },
+    picked_up: { driver: `Drive to ${o.dropoff.name} (ETA ${o.dropoff.eta})`, restaurant: "Picked up", receiver: `On the way. Arriving ~${o.dropoff.eta}` },
+    driver_arrived_dropoff: { driver: "Ask staff for the delivery PIN", restaurant: "At the food program", receiver: `Driver is here. Give them PIN for ${o.orderNumber}` },
+    delivered: { driver: "Delivered", restaurant: "Delivered. Record updated", receiver: "Received" },
+    cancelled: { driver: "Cancelled", restaurant: "Cancelled. Being reassigned", receiver: "Cancelled. Being reassigned" },
+    locked: { driver: "Too many wrong codes. Contact support", restaurant: "Locked after wrong codes. Contact support", receiver: "Locked. Contact support" }
+  };
+  return steps[o.status][who];
+}
+function checkCode(order, ok, to, by, type, now2, msg) {
+  if (ok) return step(order, to, by, type, now2);
+  const failedAttempts = order.failedAttempts + 1;
+  const locked = failedAttempts >= MAX_CODE_ATTEMPTS;
+  const updated = {
+    ...order,
+    failedAttempts,
+    status: locked ? "locked" : order.status,
+    history: [...order.history, { at: now2, by, type: locked ? "locked" : "wrong_code" }]
+  };
+  const err = new Error(locked ? "Too many wrong codes. The order is locked; contact support" : `${msg} (${MAX_CODE_ATTEMPTS - failedAttempts} tries left)`);
+  err.order = updated;
+  throw err;
+}
+function step(o, status, by, type, at, note) {
+  return { ...o, status, failedAttempts: 0, history: [...o.history, { at, by, type, note }] };
+}
+function assertStatus(o, allowed) {
+  if (o.status === "locked") throw new Error("Order is locked after too many wrong codes; contact support");
+  if (o.status === "cancelled") throw new Error("Order was cancelled");
+  if (!allowed.includes(o.status)) throw new Error(`Order ${o.orderNumber} is ${o.status.replace(/_/g, " ")}`);
+}
+function strip(o) {
+  const { pickupCode: _p, dropoffPin: _d, failedAttempts: _f, ...rest } = o;
+  return rest;
+}
+function normalize(code) {
+  const qr = parseQr(code);
+  return (qr ? qr.code : code).toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+function randomCode(n) {
+  const bytes = crypto.getRandomValues(new Uint8Array(n));
+  return [...bytes].map((b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join("");
+}
+function randomDigits(n) {
+  const bytes = crypto.getRandomValues(new Uint32Array(n));
+  return [...bytes].map((b) => String(b % 10)).join("");
+}
+
 // lib/calendar.ts
 var SF_VENUES = {
   oracle_park: { name: "Oracle Park", lat: 37.7786, lng: -122.3893 },
@@ -2018,6 +2166,33 @@ async function handle(body, ctx = {}) {
     }
     case "volunteerSummary":
       return volunteerHoursSummary(body.logs, body.driverId);
+    case "createOrders":
+      return ordersFromOffer(body.offer, body.now);
+    case "cancelOrders":
+      return cancelOrders(body.orders, body.offerId, body.reason ?? "reassigned", body.now);
+    case "orderView": {
+      const view = { driver: driverView, restaurant: restaurantView, receiver: receiverView }[body.role];
+      if (!view) throw new Error('role must be "driver", "restaurant" or "receiver"');
+      return view(body.orders, body.id);
+    }
+    case "arrive":
+      return markArrived(body.order, body.where, body.gps, body.now);
+    case "handoff":
+      try {
+        return { ok: true, order: confirmHandoff(body.order, body.code, body.now) };
+      } catch (err) {
+        if (!err.order) throw err;
+        return { ok: false, order: err.order, error: err.message };
+      }
+    case "pickup":
+      return completePickup(body.trip, body.order, body.evidence ?? {}, body.now);
+    case "dropoff":
+      try {
+        return { ok: true, ...completeDropoff(body.trip, body.order, String(body.pin ?? ""), body.evidence ?? {}, body.now) };
+      } catch (err) {
+        if (!err.order) throw err;
+        return { ok: false, order: err.order, error: err.message };
+      }
     default:
       throw new Error(`Unknown action "${body?.action}"`);
   }
