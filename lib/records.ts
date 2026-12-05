@@ -16,7 +16,10 @@ import {
   type EntityType,
   type LineResult,
 } from "./deduction.ts";
-import { CATEGORIES, type FoodCategory, type Restaurant, type SurplusItem } from "./types.ts";
+import { CATEGORIES, type FoodCategory, type Restaurant, type SurplusItem, type Temp } from "./types.ts";
+import type { OrderEvent } from "./orders.ts";
+import { CATEGORY_TEMP } from "./adapters.ts";
+import { annualOutlook, forecastRange, type AnnualOutlook, type DailyActual, type Range } from "./forecast.ts";
 
 // ---------- input data ----------
 
@@ -43,6 +46,39 @@ export interface HistoryDonation {
   dropoffTempF: number | null;
   receivedBy: string; // receiver's staff member who signed
   acknowledgedAt: string;
+  batchId?: string; // links to the Order (lib/orders.ts) that moved this batch
+  order?: OrderProofSource; // or embed the order's public part directly
+}
+
+/** The parts of an Order a record may cite. Never the pickup code or delivery PIN. */
+export interface OrderProofSource {
+  orderNumber: string;
+  batchId: string;
+  status: string;
+  history: OrderEvent[];
+}
+
+export interface TransferProof {
+  orderNumber: string;
+  complete: boolean; // both the handoff code and the delivery PIN were verified
+  events: { type: string; label: string; at: string; by: OrderEvent["by"]; note?: string }[];
+}
+
+const PROOF_EVENTS: Record<string, string> = {
+  arrived_pickup: "Driver checked in at the restaurant",
+  handoff: "Restaurant verified the driver's pickup code and released the food",
+  loaded: "Driver confirmed loading",
+  arrived_dropoff: "Driver checked in at the receiver",
+  delivered: "Receiver's delivery PIN verified: food received",
+};
+
+/** Proof of transfer and receipt from an order's history (three-party handoff in lib/orders.ts). */
+export function transferProof(order: OrderProofSource): TransferProof {
+  const events = order.history
+    .filter((e) => e.type in PROOF_EVENTS)
+    .map((e) => ({ type: e.type, label: PROOF_EVENTS[e.type], at: e.at, by: e.by, ...(e.note ? { note: e.note } : {}) }));
+  const has = (t: string) => events.some((e) => e.type === t);
+  return { orderNumber: order.orderNumber, complete: has("handoff") && has("delivered") && order.status === "delivered", events };
 }
 
 export interface DonationHistory {
@@ -116,13 +152,15 @@ export interface DonationRecord {
   temperatures: { pickupF: number | null; dropoffF: number | null };
   acknowledgment: { receivedBy: string; acknowledgedAt: string; statement: string[] };
   donorCertification: string[];
+  proof: TransferProof | null; // null when no order was recorded for this batch
   disclaimer: string;
 }
 
 export function buildDonationRecord(
   d: HistoryDonation,
-  ctx: { donor: DonorProfile; locations: Pick<Restaurant, "id" | "name" | "address">[]; receivers: HistoryReceiver[]; demo: boolean },
+  ctx: { donor: DonorProfile; locations: Pick<Restaurant, "id" | "name" | "address">[]; receivers: HistoryReceiver[]; demo: boolean; orders?: OrderProofSource[] },
 ): DonationRecord {
+  const order = d.order ?? (d.batchId ? ctx.orders?.find((o) => o.batchId === d.batchId) : undefined);
   const loc = ctx.locations.find((l) => l.id === d.locationId);
   const rcv = ctx.receivers.find((r) => r.id === d.receiverId);
   if (!loc) throw new Error(`Donation ${d.id}: unknown location ${d.locationId}`);
@@ -162,11 +200,12 @@ export function buildDonationRecord(
     temperatures: { pickupF: d.pickupTempF, dropoffF: d.dropoffTempF },
     acknowledgment: { receivedBy: d.receivedBy, acknowledgedAt: d.acknowledgedAt, statement: DONEE_STATEMENT },
     donorCertification: DONOR_CERTIFICATION,
+    proof: order ? transferProof(order) : null,
     disclaimer: DEDUCTION_DISCLAIMER,
   };
 }
 
-export function buildAllRecords(history: DonationHistory, ctx: { donor: DonorProfile; locations: Pick<Restaurant, "id" | "name" | "address">[] }) {
+export function buildAllRecords(history: DonationHistory, ctx: { donor: DonorProfile; locations: Pick<Restaurant, "id" | "name" | "address">[]; orders?: OrderProofSource[] }) {
   return history.donations.map((d) => buildDonationRecord(d, { ...ctx, receivers: history.receivers, demo: history.demo }));
 }
 
@@ -451,4 +490,133 @@ export function californiaCorporateDeduction(records: DonationRecord[], californ
   const basis = cents(records.reduce((s, r) => s + r.totals.basis, 0));
   const limit = cents(Math.max(0, californiaNetIncome) * 0.1);
   return { basis, limit, allowed: Math.min(basis, limit) };
+}
+
+// ---------- CFO forecast ----------
+
+/**
+ * Restaurant-nights for the forecaster. Every night in the history period counts for every location, so a
+ * night with no donation is a real zero. Leaving those nights out would make every night look like a donation night.
+ */
+export function dailyActualsFromRecords(records: DonationRecord[], period: { from: string; to: string }, locationIds: string[]): DailyActual[] {
+  const zero = (): Record<Temp, number> => ({ ambient: 0, hot: 0, cold: 0 });
+  const byKey = new Map<string, DailyActual>();
+  for (let d = period.from; d <= period.to; d = nextDay(d)) {
+    for (const id of locationIds) byKey.set(`${id}|${d}`, { locationId: id, date: d, lbs: zero(), deductionUsd: zero() });
+  }
+  for (const r of records) {
+    const a = byKey.get(`${r.donor.location.id}|${r.date}`);
+    if (!a) continue;
+    for (const l of r.lines) {
+      const t = CATEGORY_TEMP[l.category];
+      a.lbs[t] += l.pounds;
+      a.deductionUsd[t] += l.deduction;
+    }
+  }
+  return [...byKey.values()].sort((x, y) => x.date.localeCompare(y.date) || x.locationId.localeCompare(y.locationId));
+}
+
+function nextDay(d: string): string {
+  const t = new Date(`${d}T12:00:00Z`);
+  t.setUTCDate(t.getUTCDate() + 1);
+  return t.toISOString().slice(0, 10);
+}
+
+function datesFrom(from: string, n: number): string[] {
+  const out = [from];
+  while (out.length < n) out.push(nextDay(out[out.length - 1]));
+  return out;
+}
+
+export interface CfoForecast {
+  demo: boolean;
+  history: { from: string; to: string; days: number };
+  horizon: { from: string; to: string; days: number }; // the 12 months after the history ends
+  total: Range; // projected deduction over the horizon, before the 15% limit
+  locations: { locationId: string; name: string; range: Range; nightsForecast: number; nightsWithoutHistory: number }[];
+  nightsWithoutHistory: number;
+  runRate: number; // the simple check: history × 365 / days
+  taxYear: {
+    year: number;
+    recorded: number; // deductions in the records so far this tax year
+    recordedFrom: string | null;
+    restOfYear: Range;
+    outlook: AnnualOutlook;
+    savings: { federal: number; california: number; total: number; federalRate: number; californiaRate: number; californiaDeduction: number };
+  };
+  notes: string[];
+}
+
+/** CFO projection from the forecaster (lib/forecast.ts): weekday patterns, holidays and a p10–p90 range per location. */
+export function cfoForecast(
+  records: DonationRecord[],
+  history: Pick<DonationHistory, "period" | "demo">,
+  donor: DonorProfile,
+  locations: Pick<Restaurant, "id" | "name" | "lat" | "lng">[],
+): CfoForecast {
+  const ids = locations.map((l) => l.id);
+  const days = Math.round((Date.parse(history.period.to) - Date.parse(history.period.from)) / 86_400_000) + 1;
+  const ctx = { history: dailyActualsFromRecords(records, history.period, ids), locations };
+  const start = nextDay(history.period.to);
+  const horizon = datesFrom(start, 365);
+  const fc = forecastRange(ctx, ids, horizon);
+  const sumRange = (xs: typeof fc): Range => {
+    const ok = xs.filter((f) => f.status === "ok");
+    return {
+      p10: cents(ok.reduce((s, f) => s + f.deductionUsd.p10, 0)),
+      p50: cents(ok.reduce((s, f) => s + f.deductionUsd.p50, 0)),
+      p90: cents(ok.reduce((s, f) => s + f.deductionUsd.p90, 0)),
+    };
+  };
+  const per = locations
+    .map((l) => {
+      const mine = fc.filter((f) => f.locationId === l.id);
+      return { locationId: l.id, name: l.name, range: sumRange(mine), nightsForecast: mine.length, nightsWithoutHistory: mine.filter((f) => f.status !== "ok").length };
+    })
+    .sort((a, b) => b.range.p50 - a.range.p50);
+
+  // This tax year: what's recorded, plus the forecast for the nights left in the year.
+  const year = donor.taxYear;
+  const inYear = records.filter((r) => r.date.startsWith(String(year)));
+  const recorded = cents(inYear.reduce((s, r) => s + r.totals.deduction, 0));
+  const rest = fc.filter((f) => f.date.startsWith(String(year)));
+  const outlook = annualOutlook(
+    { entityType: donor.entityType, taxYear: year, taxableIncome: donor.taxableIncome, marginalRate: donor.marginalRate, ytdDeductions: recorded, carryforwards: donor.carryforwards },
+    rest,
+  );
+  const isC = donor.entityType === "c_corp";
+  const federalRate = donor.federalRate ?? (isC ? 0.21 : donor.marginalRate);
+  const californiaRate = isC ? (donor.californiaRate ?? 0.0884) : 0;
+  // Forecasts are in deduction dollars; carry the records' basis-to-deduction ratio over to estimate basis.
+  const dedAll = records.reduce((s, r) => s + r.totals.deduction, 0);
+  const basisRatio = dedAll > 0 ? records.reduce((s, r) => s + r.totals.basis, 0) / dedAll : 0;
+  const yearBasis = (recorded + outlook.projectedRemaining.p50) * basisRatio;
+  const californiaDeduction = isC ? Math.min(yearBasis, donor.taxableIncome * 0.1) : 0;
+  const federal = estimatedTaxSavings(outlook.cap.allowed, federalRate);
+  const california = cents(californiaDeduction * californiaRate);
+
+  const missing = per.reduce((s, l) => s + l.nightsWithoutHistory, 0);
+  const notes = [...outlook.notes.filter((n) => !/restaurant-nights/.test(n))];
+  if (missing > 0) notes.push(`${missing} restaurant-nights have too little history to forecast and are left out, not estimated.`);
+  if (inYear.length && inYear.reduce((a, r) => (r.date < a ? r.date : a), inYear[0].date) > `${year}-01-01`) {
+    notes.push(`Recorded ${year} donations start ${inYear.reduce((a, r) => (r.date < a ? r.date : a), inYear[0].date)}; anything donated earlier in the year isn't in the records, so the year's total is understated.`);
+  }
+  return {
+    demo: history.demo,
+    history: { ...history.period, days },
+    horizon: { from: horizon[0], to: horizon[horizon.length - 1], days: horizon.length },
+    total: sumRange(fc),
+    locations: per,
+    nightsWithoutHistory: missing,
+    runRate: cents((records.reduce((s, r) => s + (r.date >= history.period.from && r.date <= history.period.to ? r.totals.deduction : 0), 0) * 365) / days),
+    taxYear: {
+      year,
+      recorded,
+      recordedFrom: inYear.length ? inYear.reduce((a, r) => (r.date < a ? r.date : a), inYear[0].date) : null,
+      restOfYear: outlook.projectedRemaining,
+      outlook,
+      savings: { federal, california, total: cents(federal + california), federalRate, californiaRate, californiaDeduction: cents(californiaDeduction) },
+    },
+    notes,
+  };
 }
