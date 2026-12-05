@@ -33,7 +33,7 @@ export const DEDUCTION_DISCLAIMER =
   "(P.L. 119-21) added a 1% of taxable income floor on corporate charitable deductions " +
   "and a 0.5% of AGI floor for individuals who itemize. How these floors apply to " +
   "enhanced food-inventory deductions under §170(e)(3) is still being clarified, so " +
-  "the figures here leave the floors out unless you turn on the floor estimate. " +
+  "these figures leave the floors out. " +
   "Confirm with a CPA before filing.";
 
 export type EntityType = "c_corp" | "s_corp" | "partnership" | "sole_prop";

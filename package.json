@@ -13,7 +13,17 @@
     "plan": "node scripts/plan-routes.ts",
     "fetch:receivers": "node scripts/fetch-receiver-candidates.ts",
     "build:base44": "esbuild base44/functions/direkt-dispatch.ts --bundle --format=esm --platform=neutral --target=es2022 --outfile=base44/dist/direkt-dispatch.js",
-    "typecheck": "tsc -p . && tsc -p components"
+    "typecheck": "tsc -p . && tsc -p components",
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start"
+  },
+  "dependencies": {
+    "leaflet": "^1.9.4",
+    "next": "^16.5.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-leaflet": "^5.0.0"
   },
   "devDependencies": {
     "@types/leaflet": "^1.9.23",
@@ -21,11 +31,6 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "esbuild": "^0.24.2",
-    "leaflet": "^1.9.4",
-    "next": "^15.5.29",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "react-leaflet": "^5.0.0",
     "typescript": "^7.0.2"
   },
   "peerDependencies": {

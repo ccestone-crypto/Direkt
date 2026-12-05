@@ -5,7 +5,7 @@
 // invents locations, hours or batches, so plans are only as real as these records.
 
 import type { Temp } from "./types.ts";
-import type { Restaurant } from "../scripts/fetch-restaurants.ts";
+import type { Restaurant } from "./types.ts";
 
 export type Weekday = "sun" | "mon" | "tue" | "wed" | "thu" | "fri" | "sat";
 export const WEEKDAYS: Weekday[] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
@@ -23,7 +23,7 @@ export interface OpenHours {
 }
 
 /**
- * Track A's restaurant record (scripts/fetch-restaurants.ts → data/sf-restaurants.json),
+ * Track A's restaurant record (lib/types.ts, written by scripts/fetch-restaurants.ts → data/sf-restaurants.json),
  * built from DataSF Registered Business Locations + DPH health inspections.
  * Routing uses id, name, address, lat/lng and the food-safety fields.
  */

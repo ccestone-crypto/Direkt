@@ -1,0 +1,25 @@
+{
+ "_note": "Synthetic demo entity. Locations are real SF restaurants from DataSF (data/demo-restaurants.json), but the shared ownership, tax figures and year-to-date donations are made up for the demo.",
+ "name": "Bay Table Group",
+ "entityType": "c_corp",
+ "taxYear": 2026,
+ "taxableIncome": 3800000,
+ "marginalRate": 0.28,
+ "marginalRateNote": "21% federal plus 8.84% California, net of the federal benefit (about 28%)",
+ "ytdDeductions": 41250,
+ "carryforwards": [{ "year": 2024, "amount": 6200 }],
+ "locationIds": [
+  "1408556-01-261-1177518",
+  "0459107-01-001-0459107",
+  "1436808-11-261-1186065",
+  "0456699-03-001-0456699",
+  "1323631-02-231-1142830",
+  "0430835-01-001-0430835",
+  "0412971-01-001-0412971",
+  "0355247-02-001-0355247",
+  "1220017-04-191-1101290",
+  "1370142-09-241-1146180",
+  "1373619-10-241-1162570",
+  "0173398-01-001-0173398"
+ ]
+}

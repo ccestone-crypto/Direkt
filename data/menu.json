@@ -1,0 +1,24 @@
+{
+ "_note": "Stand-in for POS data. unitPrice is the menu price (FMV), unitCost is the plate or recipe cost (basis), lbsPerUnit is the approximate weight of one unit.",
+ "items": [
+  { "sku": "HP-01", "name": "Braised short rib, half pan", "category": "hot_prepared", "unit": "half pan", "unitPrice": 96, "unitCost": 31, "lbsPerUnit": 6 },
+  { "sku": "HP-02", "name": "Chicken curry, full pan", "category": "hot_prepared", "unit": "full pan", "unitPrice": 140, "unitCost": 38, "lbsPerUnit": 12 },
+  { "sku": "HP-03", "name": "Steamed jasmine rice, full pan", "category": "hot_prepared", "unit": "full pan", "unitPrice": 48, "unitCost": 7.5, "lbsPerUnit": 10 },
+  { "sku": "HP-04", "name": "Vegetable lasagna tray", "category": "hot_prepared", "unit": "tray", "unitPrice": 72, "unitCost": 19, "lbsPerUnit": 8 },
+  { "sku": "HP-05", "name": "Pho broth", "category": "hot_prepared", "unit": "gallon", "unitPrice": 36, "unitCost": 6.4, "lbsPerUnit": 8.5 },
+  { "sku": "CP-01", "name": "Grain salad", "category": "cold_prepared", "unit": "quart", "unitPrice": 22, "unitCost": 5.2, "lbsPerUnit": 1.6 },
+  { "sku": "CP-02", "name": "Boxed sandwiches", "category": "cold_prepared", "unit": "sandwich", "unitPrice": 14, "unitCost": 4.1, "lbsPerUnit": 0.6 },
+  { "sku": "CP-03", "name": "Spring rolls", "category": "cold_prepared", "unit": "dozen", "unitPrice": 30, "unitCost": 7.8, "lbsPerUnit": 2 },
+  { "sku": "PR-01", "name": "Raw chicken thighs", "category": "protein", "unit": "lb", "unitPrice": 9, "unitCost": 3.4, "lbsPerUnit": 1 },
+  { "sku": "PR-02", "name": "Marinated tofu", "category": "protein", "unit": "lb", "unitPrice": 7, "unitCost": 2.1, "lbsPerUnit": 1 },
+  { "sku": "DA-01", "name": "Whole milk", "category": "dairy", "unit": "gallon", "unitPrice": 8, "unitCost": 4.3, "lbsPerUnit": 8.6 },
+  { "sku": "DA-02", "name": "Yogurt cups", "category": "dairy", "unit": "cup", "unitPrice": 3.5, "unitCost": 1.1, "lbsPerUnit": 0.4 },
+  { "sku": "PD-01", "name": "Mixed greens", "category": "produce", "unit": "case", "unitPrice": 42, "unitCost": 24, "lbsPerUnit": 6 },
+  { "sku": "PD-02", "name": "Tomatoes", "category": "produce", "unit": "case", "unitPrice": 38, "unitCost": 21, "lbsPerUnit": 25 },
+  { "sku": "PD-03", "name": "Bananas", "category": "produce", "unit": "case", "unitPrice": 30, "unitCost": 18, "lbsPerUnit": 40 },
+  { "sku": "BK-01", "name": "Sourdough loaves", "category": "bakery", "unit": "loaf", "unitPrice": 9, "unitCost": 2.2, "lbsPerUnit": 1.5 },
+  { "sku": "BK-02", "name": "Croissants", "category": "bakery", "unit": "each", "unitPrice": 4.75, "unitCost": 1.05, "lbsPerUnit": 0.15 },
+  { "sku": "PK-01", "name": "Bottled sparkling water", "category": "packaged", "unit": "case", "unitPrice": 36, "unitCost": 14, "lbsPerUnit": 22 },
+  { "sku": "PK-02", "name": "Kettle chips, single bags", "category": "packaged", "unit": "case", "unitPrice": 45, "unitCost": 17, "lbsPerUnit": 4.5 }
+ ]
+}
