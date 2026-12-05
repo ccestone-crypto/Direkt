@@ -1,5 +1,6 @@
 import { lazy, Suspense } from "react";
 import { Link, useRoute } from "@/lib/router";
+import { AuthButton } from "@/lib/auth";
 import Overview from "@/pages/Overview";
 import Cfo from "@/pages/Cfo";
 
@@ -19,6 +20,7 @@ export default function App() {
         </nav>
         <span className="spacer" />
         <span className="domain">Internal · not the client app</span>
+        <AuthButton />
       </header>
       {path === "/cfo" ? (
         <Cfo />

@@ -3,12 +3,13 @@ import LogSurplus from "@/pages/LogSurplus";
 import Receiving from "@/pages/Receiving";
 import Records from "@/pages/Records";
 import { Link, useRoute } from "@/lib/router";
-import { call, staticJson } from "@/lib/api";
+import { callSignedIn, staticJson } from "@/lib/api";
+import { AuthButton } from "@/lib/auth";
 
 // Leaflet only loads on the pickup plan.
 const PickupPlan = lazy(() => import("@/pages/PickupPlan"));
 
-const demo = (action, payload) => call("direkt-demo", action, payload);
+const demo = (action, payload) => callSignedIn("direkt-demo", action, payload);
 
 // Polls a role's view so all three portals update as the others act.
 function useView(role, id) {
@@ -233,6 +234,8 @@ export default function App() {
           <Link to="/program">Food program</Link>
           <Link to="/driver">Driver</Link>
         </nav>
+        <span className="spacer" />
+        <AuthButton />
       </header>
       {path === "/log" ? <LogSurplus /> : path === "/plan" ? (
         <Suspense fallback={<main className="page"><p className="muted">Loading map…</p></main>}><PickupPlan /></Suspense>

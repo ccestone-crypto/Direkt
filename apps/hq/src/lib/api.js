@@ -2,7 +2,17 @@
 import { base44 } from "@/api/base44Client";
 
 export async function call(fn, action, payload = {}) {
-  const res = await base44.functions.invoke(fn, { action, ...payload });
+  let res;
+  try {
+    res = await base44.functions.invoke(fn, { action, ...payload });
+  } catch (err) {
+    // Functions only serve signed-in users. Callers that need the backend can send the visitor to login.
+    if (err?.status === 401 || err?.response?.status === 401 || /status code 401/.test(err?.message ?? "")) {
+      throw Object.assign(new Error("Sign in to continue."), { needsLogin: true });
+    }
+    const body = err?.response?.data;
+    throw new Error(body?.error ?? err?.message ?? String(err));
+  }
   const data = res?.data;
   if (data && typeof data === "object" && "error" in data && Object.keys(data).length === 1) throw new Error(data.error);
   return data;
@@ -24,4 +34,17 @@ export function downloadText(name, text, type = "text/csv") {
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
+}
+
+/** Like call(), but a signed-out visitor is sent to Base44's login and brought back to this page. */
+export async function callSignedIn(fn, action, payload = {}) {
+  try {
+    return await call(fn, action, payload);
+  } catch (err) {
+    if (err.needsLogin) {
+      base44.auth.redirectToLogin(window.location.href);
+      throw new Error("Sign in to continue. Taking you to the login page…");
+    }
+    throw err;
+  }
 }
