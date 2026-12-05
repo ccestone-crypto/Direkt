@@ -8,22 +8,47 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "test": "node --test \"lib/**/*.test.ts\"",
+    "test": "node --test \"lib/**/*.test.ts\" \"tests/**/*.test.ts\"",
+    "routing:demo": "node scripts/demo-routing.ts",
+    "routing:offline": "node scripts/demo-routing.ts --offline",
     "fetch:restaurants": "node scripts/fetch-restaurants.ts",
+    "typecheck": "tsc -p . && tsc -p components",
     "dev": "next dev",
     "build": "next build",
-    "start": "next start",
-    "typecheck": "tsc -p ."
+    "start": "next start"
+  },
+  "dependencies": {
+    "leaflet": "^1.9.4",
+    "next": "^16.5.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-leaflet": "^5.0.0"
   },
   "devDependencies": {
+    "@types/leaflet": "^1.9.23",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "typescript": "^7.0.2"
   },
-  "dependencies": {
-    "next": "^16.5.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+  "peerDependencies": {
+    "leaflet": "^1.9.0",
+    "react": ">=18",
+    "react-dom": ">=18",
+    "react-leaflet": "^4.2.1 || ^5.0.0"
+  },
+  "peerDependenciesMeta": {
+    "leaflet": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    },
+    "react-leaflet": {
+      "optional": true
+    }
   }
 }

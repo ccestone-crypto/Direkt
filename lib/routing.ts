@@ -1,0 +1,661 @@
+// Pickup-and-delivery vehicle routing with time windows (PDPTW).
+//
+// Same problem class courier and freight dispatch engines solve: a mixed fleet
+// picks up batches at suppliers and drops them at receivers, subject to
+//   - capacity (lbs on board at every point of the route)
+//   - time windows at every stop (kitchen hand-off, receiver receiving hours)
+//   - pickup before dropoff, on the same vehicle
+//   - temperature (cold food needs a reefer, hot food needs hot-holding)
+//   - max time in vehicle (food safety) and driver shift end
+//   - vehicle restrictions (a receiver's own van only delivers home)
+// and minimizes dispatch fees + cost per mile + cost per hour.
+//
+// Method: regret-2 insertion builds a first plan; then large-neighborhood
+// search (ruin & recreate) with simulated-annealing acceptance improves it.
+// That's the approach behind open-source engines such as jsprit and VROOM.
+// Travel times come from OSRM's road network (see osrm.ts).
+
+import type {
+  Job,
+  LatLng,
+  LineString,
+  Matrix,
+  PlannedRoute,
+  PlannedStop,
+  RoutePlan,
+  RoutingInput,
+  Site,
+  UnassignedJob,
+} from "./types.ts";
+import { DEFAULT_OSRM_URL, buildMatrix, routeGeometry, sleep } from "./osrm.ts";
+
+export interface RoutingOptions {
+  pickupServiceMinutes?: number; // time on site to load
+  dropoffServiceMinutes?: number; // time on site to unload + sign receipt
+  trafficFactor?: number; // OSRM durations are free-flow; pad for SF traffic
+  returnToStart?: boolean; // closed routes (trucks) vs open routes (couriers)
+  unassignedPenalty?: number; // $ cost of leaving a batch unrouted
+  iterations?: number;
+  timeLimitMs?: number;
+  seed?: number; // deterministic plans for demos
+  geometry?: boolean; // fetch road-following polylines for the map
+  osrmUrl?: string;
+  matrix?: Matrix; // pass a cached matrix to skip the network
+}
+
+const DEFAULTS = {
+  pickupServiceMinutes: 10,
+  dropoffServiceMinutes: 10,
+  trafficFactor: 1.2,
+  returnToStart: false,
+  unassignedPenalty: 500,
+  iterations: 4000,
+  timeLimitMs: 3000,
+  seed: 42,
+  geometry: true,
+  osrmUrl: DEFAULT_OSRM_URL,
+};
+type Opts = typeof DEFAULTS;
+
+const ROUTE_COLORS = ["#2563eb", "#dc2626", "#059669", "#d97706", "#7c3aed", "#db2777", "#0891b2", "#4d7c0f"];
+
+// ---------- public API ----------
+
+/** Plan routes using live road data (OSRM), with geometry for the map. */
+export async function planRoutes(input: RoutingInput, options: RoutingOptions = {}): Promise<RoutePlan> {
+  const opts: Opts = { ...DEFAULTS, ...stripUndefined(options) };
+  const model = buildModel(input, opts);
+  let matrix = options.matrix;
+  if (matrix) assertMatrixMatches(matrix, model.coords);
+  else matrix = await buildMatrix(model.coords, { baseUrl: opts.osrmUrl });
+  const plan = solve(model, matrix, opts);
+  if (opts.geometry) await attachGeometry(plan, opts.osrmUrl);
+  return plan;
+}
+
+/** Synchronous solve against a matrix you already have (tests, cached demos). */
+export function solveRoutes(input: RoutingInput, matrix: Matrix, options: RoutingOptions = {}): RoutePlan {
+  const opts: Opts = { ...DEFAULTS, ...stripUndefined(options), geometry: false };
+  const model = buildModel(input, opts);
+  assertMatrixMatches(matrix, model.coords);
+  return solve(model, matrix, opts);
+}
+
+/** The coordinates (in matrix order) for an input, so callers can build and cache a matrix. */
+export function routingCoords(input: RoutingInput): LatLng[] {
+  return buildModel(input, DEFAULTS).coords;
+}
+
+/** Re-plan after a vehicle drops out (e.g. a volunteer cancels). */
+export async function replanWithout(
+  input: RoutingInput,
+  vehicleId: string,
+  options: RoutingOptions = {},
+): Promise<RoutePlan> {
+  const vehicles = input.vehicles.filter((v) => v.id !== vehicleId);
+  // Removing a vehicle changes the coordinate list, so a cached matrix can't be reused as-is.
+  const { matrix: _ignored, ...rest } = options;
+  return planRoutes({ ...input, vehicles }, rest);
+}
+
+export function parseTime(s: string): number {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(s.trim());
+  if (!m) throw new Error(`Bad time "${s}" (expected HH:MM)`);
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
+export function formatTime(min: number): string {
+  const total = Math.round(min);
+  const day = Math.floor(total / 1440);
+  const h = Math.floor((total % 1440) / 60);
+  const m = total % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}${day > 0 ? ` (+${day}d)` : ""}`;
+}
+
+// ---------- model ----------
+
+interface ModelNode {
+  kind: "start" | "pickup" | "dropoff";
+  coord: number;
+  open: number;
+  close: number;
+  service: number;
+  job: number; // -1 for starts
+  site?: Site;
+}
+
+interface Model {
+  input: RoutingInput;
+  coords: LatLng[];
+  nodes: ModelNode[]; // [0..V) vehicle starts, then pickup/dropoff pairs
+  V: number;
+  J: number;
+  shiftStart: number[];
+  shiftEnd: number[];
+  compat: boolean[][]; // [job][vehicle]
+  maxRide: number[];
+}
+
+function buildModel(input: RoutingInput, opts: Opts): Model {
+  const sites = new Map<string, Site>();
+  for (const s of input.sites) {
+    if (sites.has(s.id)) throw new Error(`Duplicate site id ${s.id}`);
+    sites.set(s.id, s);
+  }
+  const ids = new Set<string>();
+  for (const x of [...input.vehicles, ...input.jobs]) {
+    if (ids.has(x.id)) throw new Error(`Duplicate id ${x.id}`);
+    ids.add(x.id);
+  }
+
+  const coords: LatLng[] = [];
+  const coordIdx = new Map<string, number>();
+  const addCoord = (p: LatLng) => {
+    const key = `${p.lat.toFixed(6)},${p.lng.toFixed(6)}`;
+    let i = coordIdx.get(key);
+    if (i === undefined) {
+      i = coords.length;
+      coords.push({ lat: p.lat, lng: p.lng });
+      coordIdx.set(key, i);
+    }
+    return i;
+  };
+
+  const nodes: ModelNode[] = [];
+  const shiftStart: number[] = [];
+  const shiftEnd: number[] = [];
+  for (const v of input.vehicles) {
+    const s = parseTime(v.shift.start);
+    const e = parseTime(v.shift.end);
+    if (e < s) throw new Error(`Vehicle ${v.id}: shift ends before it starts`);
+    shiftStart.push(s);
+    shiftEnd.push(e);
+    nodes.push({ kind: "start", coord: addCoord(v.start), open: s, close: e, service: 0, job: -1 });
+  }
+
+  input.jobs.forEach((job, k) => {
+    const p = sites.get(job.pickupSiteId);
+    const d = sites.get(job.dropoffSiteId);
+    if (!p) throw new Error(`Job ${job.id}: unknown pickup site ${job.pickupSiteId}`);
+    if (!d) throw new Error(`Job ${job.id}: unknown dropoff site ${job.dropoffSiteId}`);
+    if (!(job.lbs > 0)) throw new Error(`Job ${job.id}: lbs must be > 0`);
+    const pw = [parseTime(job.pickupWindow.start), parseTime(job.pickupWindow.end)];
+    const dw = [parseTime(job.dropoffWindow.start), parseTime(job.dropoffWindow.end)];
+    if (pw[1] < pw[0] || dw[1] < dw[0]) throw new Error(`Job ${job.id}: window ends before it starts`);
+    nodes.push({ kind: "pickup", coord: addCoord(p), open: pw[0], close: pw[1], service: opts.pickupServiceMinutes, job: k, site: p });
+    nodes.push({ kind: "dropoff", coord: addCoord(d), open: dw[0], close: dw[1], service: opts.dropoffServiceMinutes, job: k, site: d });
+  });
+
+  const compat = input.jobs.map((job) =>
+    input.vehicles.map(
+      (v) =>
+        job.lbs <= v.capacityLbs &&
+        (job.temp !== "cold" || v.canCarry.cold) &&
+        (job.temp !== "hot" || v.canCarry.hot) &&
+        (!v.allowedDropoffSiteIds || v.allowedDropoffSiteIds.includes(job.dropoffSiteId)),
+    ),
+  );
+
+  return {
+    input,
+    coords,
+    nodes,
+    V: input.vehicles.length,
+    J: input.jobs.length,
+    shiftStart,
+    shiftEnd,
+    compat,
+    maxRide: input.jobs.map((j) => j.maxRideMinutes ?? Infinity),
+  };
+}
+
+function assertMatrixMatches(matrix: Matrix, coords: LatLng[]) {
+  const same =
+    matrix.coords.length === coords.length &&
+    matrix.coords.every((c, i) => Math.abs(c.lat - coords[i].lat) < 1e-6 && Math.abs(c.lng - coords[i].lng) < 1e-6);
+  if (!same) throw new Error("Cached matrix doesn't match these locations; rebuild it with routingCoords(input)");
+}
+
+// ---------- solver ----------
+
+interface State {
+  routes: number[][]; // node sequences per vehicle (excluding start)
+  costs: number[];
+  unassigned: Set<number>; // job indices
+}
+
+interface Insertion {
+  delta: number;
+  i: number;
+  j: number;
+}
+
+interface RunDetail {
+  stops: { node: number; arrive: number; start: number; depart: number; load: number }[];
+  t0: number;
+  end: number;
+  miles: number;
+  peak: number;
+  cost: number;
+}
+
+class Solver {
+  readonly m: Model;
+  readonly opts: Opts;
+  readonly N: number;
+  readonly tmin: Float64Array;
+  readonly tmiles: Float64Array;
+  private pickStamp: Int32Array;
+  private pickDepart: Float64Array;
+  private stamp = 0;
+  private rngState: number;
+  noise = 0;
+
+  constructor(m: Model, matrix: Matrix, opts: Opts) {
+    this.m = m;
+    this.opts = opts;
+    const N = (this.N = m.nodes.length);
+    this.tmin = new Float64Array(N * N);
+    this.tmiles = new Float64Array(N * N);
+    for (let a = 0; a < N; a++) {
+      for (let b = 0; b < N; b++) {
+        const ca = m.nodes[a].coord;
+        const cb = m.nodes[b].coord;
+        this.tmin[a * N + b] = ca === cb ? 0 : matrix.minutes[ca][cb] * opts.trafficFactor;
+        this.tmiles[a * N + b] = ca === cb ? 0 : matrix.miles[ca][cb];
+      }
+    }
+    this.pickStamp = new Int32Array(m.J);
+    this.pickDepart = new Float64Array(m.J);
+    this.rngState = opts.seed >>> 0 || 1;
+  }
+
+  rng(): number {
+    // mulberry32
+    let t = (this.rngState = (this.rngState + 0x6d2b79f5) >>> 0);
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+
+  pickupNode(k: number) {
+    return this.m.V + 2 * k;
+  }
+  jobOf(node: number) {
+    return (node - this.m.V) >> 1;
+  }
+
+  /** Simulates one vehicle's route; returns its cost or Infinity if any constraint breaks. */
+  run(v: number, seq: number[], out?: RunDetail): number {
+    if (seq.length === 0) return 0;
+    const m = this.m;
+    const N = this.N;
+    const veh = m.input.vehicles[v];
+    const stamp = ++this.stamp;
+    // Leave as late as possible so the first stop isn't spent waiting.
+    let t = Math.max(m.shiftStart[v], m.nodes[seq[0]].open - this.tmin[v * N + seq[0]]);
+    const t0 = t;
+    let miles = 0;
+    let load = 0;
+    let peak = 0;
+    let pos = v;
+    for (const node of seq) {
+      const nd = m.nodes[node];
+      const tt = this.tmin[pos * N + node];
+      if (!(tt < Infinity)) return Infinity;
+      t += tt;
+      miles += this.tmiles[pos * N + node];
+      const arrive = t;
+      if (t < nd.open) t = nd.open;
+      if (t > nd.close) return Infinity;
+      const job = m.input.jobs[nd.job];
+      if (nd.kind === "pickup") {
+        if (!m.compat[nd.job][v]) return Infinity;
+        load += job.lbs;
+        if (load > veh.capacityLbs) return Infinity;
+        if (load > peak) peak = load;
+        this.pickStamp[nd.job] = stamp;
+        this.pickDepart[nd.job] = t + nd.service;
+      } else {
+        if (this.pickStamp[nd.job] !== stamp) return Infinity; // dropoff before pickup
+        if (t - this.pickDepart[nd.job] > m.maxRide[nd.job]) return Infinity;
+        load -= job.lbs;
+      }
+      out?.stops.push({ node, arrive, start: t, depart: t + nd.service, load });
+      t += nd.service;
+      pos = node;
+    }
+    if (this.opts.returnToStart) {
+      t += this.tmin[pos * N + v];
+      miles += this.tmiles[pos * N + v];
+    }
+    if (t > m.shiftEnd[v]) return Infinity;
+    const cost = veh.fixedCost + miles * veh.costPerMile + ((t - t0) / 60) * veh.costPerHour;
+    if (out) Object.assign(out, { t0, end: t, miles, peak, cost });
+    return cost;
+  }
+
+  bestInsertion(s: State, k: number, r: number): Insertion | null {
+    if (!this.m.compat[k][r]) return null;
+    const seq = s.routes[r];
+    const base = s.costs[r];
+    const n = seq.length;
+    const p = this.pickupNode(k);
+    const d = p + 1;
+    let best: Insertion | null = null;
+    const tmp = new Array<number>(n + 2);
+    for (let i = 0; i <= n; i++) {
+      for (let j = i; j <= n; j++) {
+        // seq[0..i) p seq[i..j) d seq[j..n)
+        let w = 0;
+        for (let x = 0; x < i; x++) tmp[w++] = seq[x];
+        tmp[w++] = p;
+        for (let x = i; x < j; x++) tmp[w++] = seq[x];
+        tmp[w++] = d;
+        for (let x = j; x < n; x++) tmp[w++] = seq[x];
+        const c = this.run(r, tmp);
+        if (c < Infinity) {
+          const delta = c - base;
+          if (!best || delta < best.delta) best = { delta, i, j };
+        }
+      }
+    }
+    return best;
+  }
+
+  insert(s: State, k: number, r: number, ins: Insertion) {
+    const seq = s.routes[r];
+    const p = this.pickupNode(k);
+    s.routes[r] = [...seq.slice(0, ins.i), p, ...seq.slice(ins.i, ins.j), p + 1, ...seq.slice(ins.j)];
+    s.costs[r] = this.run(r, s.routes[r]);
+  }
+
+  /** Regret-2 insertion: place the batch that would lose the most by waiting first. */
+  recreate(s: State, pending: number[]) {
+    const R = s.routes.length;
+    const cache = pending.map((k) => Array.from({ length: R }, (_, r) => this.bestInsertion(s, k, r)));
+    const alive = pending.map(() => true);
+    let remaining = pending.length;
+    while (remaining > 0) {
+      let pick = -1;
+      let pickR = -1;
+      let pickScore = -Infinity;
+      for (let i = 0; i < pending.length; i++) {
+        if (!alive[i]) continue;
+        let b1 = Infinity;
+        let b2 = Infinity;
+        let r1 = -1;
+        for (let r = 0; r < R; r++) {
+          const ins = cache[i][r];
+          if (!ins) continue;
+          if (ins.delta < b1) {
+            b2 = b1;
+            b1 = ins.delta;
+            r1 = r;
+          } else if (ins.delta < b2) b2 = ins.delta;
+        }
+        if (r1 < 0) continue;
+        let score = (b2 < Infinity ? b2 - b1 : 1e6) - b1 * 1e-3;
+        if (this.noise > 0) score *= 1 + this.noise * (this.rng() - 0.5);
+        if (score > pickScore) {
+          pickScore = score;
+          pick = i;
+          pickR = r1;
+        }
+      }
+      if (pick < 0) break; // nothing left fits anywhere
+      this.insert(s, pending[pick], pickR, cache[pick][pickR]!);
+      alive[pick] = false;
+      remaining--;
+      for (let i = 0; i < pending.length; i++) {
+        if (alive[i]) cache[i][pickR] = this.bestInsertion(s, pending[i], pickR);
+      }
+    }
+    for (let i = 0; i < pending.length; i++) if (alive[i]) s.unassigned.add(pending[i]);
+  }
+
+  /** Remove a random or geographically related group of batches. */
+  ruin(s: State): number[] {
+    const assigned: number[] = [];
+    s.routes.forEach((seq) => seq.forEach((n) => (n - this.m.V) % 2 === 0 && assigned.push(this.jobOf(n))));
+    const pending = [...s.unassigned];
+    s.unassigned.clear();
+    if (assigned.length === 0) return pending;
+
+    const maxQ = Math.max(1, Math.min(assigned.length, Math.ceil(this.m.J * 0.35), 10));
+    const q = 1 + Math.floor(this.rng() * maxQ);
+    let chosen: number[];
+    if (this.rng() < 0.5) {
+      const a = assigned.slice();
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(this.rng() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      chosen = a.slice(0, q);
+    } else {
+      const seed = assigned[Math.floor(this.rng() * assigned.length)];
+      const ps = this.pickupNode(seed);
+      const N = this.N;
+      const rel = (k: number) => {
+        const pk = this.pickupNode(k);
+        return this.tmiles[ps * N + pk] + this.tmiles[(ps + 1) * N + pk + 1] + this.rng() * 0.5;
+      };
+      chosen = assigned
+        .map((k) => [k, rel(k)] as const)
+        .sort((x, y) => x[1] - y[1])
+        .slice(0, q)
+        .map((x) => x[0]);
+    }
+
+    const removed = new Set(chosen);
+    for (let r = 0; r < s.routes.length; r++) {
+      const before = s.routes[r];
+      const after = before.filter((n) => !removed.has(this.jobOf(n)));
+      if (after.length === before.length) continue;
+      s.routes[r] = after;
+      s.costs[r] = this.run(r, after);
+      if (!(s.costs[r] < Infinity)) {
+        // Road times can break the triangle inequality; eject the whole route if so.
+        after.forEach((n) => (n - this.m.V) % 2 === 0 && removed.add(this.jobOf(n)));
+        s.routes[r] = [];
+        s.costs[r] = 0;
+      }
+    }
+    return [...removed, ...pending];
+  }
+
+  total(s: State): number {
+    let t = 0;
+    for (const c of s.costs) t += c;
+    for (const k of s.unassigned) t += this.opts.unassignedPenalty * (this.m.input.jobs[k].priority ?? 1);
+    return t;
+  }
+
+  routingCost(s: State): number {
+    return s.costs.reduce((a, b) => a + b, 0);
+  }
+
+  clone(s: State): State {
+    return { routes: s.routes.map((r) => r.slice()), costs: s.costs.slice(), unassigned: new Set(s.unassigned) };
+  }
+
+  solve(): { best: State; iterations: number } {
+    const s: State = {
+      routes: Array.from({ length: this.m.V }, () => []),
+      costs: new Array(this.m.V).fill(0),
+      unassigned: new Set(),
+    };
+    this.recreate(s, Array.from({ length: this.m.J }, (_, k) => k));
+    let cur = s;
+    let curTotal = this.total(cur);
+    let best = this.clone(cur);
+    let bestTotal = curTotal;
+    const T0 = 0.03 * Math.max(this.routingCost(cur), 10);
+    const deadline = now() + this.opts.timeLimitMs;
+    const iters = this.m.J === 0 ? 0 : this.opts.iterations;
+    this.noise = 0.2;
+    let it = 0;
+    for (; it < iters; it++) {
+      if (it % 25 === 0 && now() > deadline) break;
+      const cand = this.clone(cur);
+      this.recreate(cand, this.ruin(cand));
+      const candTotal = this.total(cand);
+      const temp = T0 * (1 - it / iters) + 1e-6;
+      if (candTotal < curTotal - 1e-9 || this.rng() < Math.exp((curTotal - candTotal) / temp)) {
+        cur = cand;
+        curTotal = candTotal;
+        if (curTotal < bestTotal - 1e-9) {
+          best = this.clone(cur);
+          bestTotal = curTotal;
+        }
+      }
+    }
+    return { best, iterations: it };
+  }
+
+  /** Human-readable reason a batch couldn't be routed. */
+  diagnose(k: number): string {
+    const m = this.m;
+    const job = m.input.jobs[k];
+    const vs = m.input.vehicles;
+    const N = this.N;
+    const p = this.pickupNode(k);
+    const d = p + 1;
+    const drop = m.nodes[d];
+    const compatible = vs.map((_, v) => v).filter((v) => m.compat[k][v]);
+    if (compatible.length === 0) {
+      if (job.temp === "cold" && !vs.some((v) => v.canCarry.cold)) return "No refrigerated vehicle available for cold food";
+      if (job.temp === "hot" && !vs.some((v) => v.canCarry.hot)) return "No vehicle can hot-hold this food";
+      const maxCap = Math.max(0, ...vs.filter((v) => job.temp === "ambient" || v.canCarry[job.temp]).map((v) => v.capacityLbs));
+      if (job.lbs > maxCap) return `Batch (${job.lbs} lbs) exceeds every suitable vehicle's capacity (max ${maxCap} lbs)`;
+      return "No vehicle is allowed to deliver to this receiver";
+    }
+    const direct = this.tmin[p * N + d];
+    const earliest = m.nodes[p].open + m.nodes[p].service + direct;
+    if (earliest > drop.close) {
+      return `Earliest possible arrival ${formatTime(earliest)} is after ${drop.site?.name} stops receiving at ${formatTime(drop.close)}`;
+    }
+    if (direct > m.maxRide[k]) {
+      return `Drive time (${Math.round(direct)} min) exceeds the ${m.maxRide[k]}-min food-safety limit`;
+    }
+    if (!compatible.some((v) => this.run(v, [p, d]) < Infinity)) {
+      return "No suitable vehicle can reach it within its shift and these time windows";
+    }
+    return "All suitable vehicles are fully booked in this time window";
+  }
+}
+
+function solve(model: Model, matrix: Matrix, opts: Opts): RoutePlan {
+  const t0 = now();
+  const solver = new Solver(model, matrix, opts);
+  const { best, iterations } = solver.solve();
+  const ms = Math.round(now() - t0);
+
+  const routes: PlannedRoute[] = [];
+  best.routes.forEach((seq, v) => {
+    if (seq.length === 0) return;
+    const veh = model.input.vehicles[v];
+    const detail: RunDetail = { stops: [], t0: 0, end: 0, miles: 0, peak: 0, cost: 0 };
+    solver.run(v, seq, detail);
+    const stops: PlannedStop[] = detail.stops.map((st, i) => {
+      const nd = model.nodes[st.node];
+      const job: Job = model.input.jobs[nd.job];
+      const site = nd.site!;
+      const win = nd.kind === "pickup" ? job.pickupWindow : job.dropoffWindow;
+      return {
+        seq: i + 1,
+        type: nd.kind as "pickup" | "dropoff",
+        jobId: job.id,
+        batchId: job.batchId,
+        description: job.description,
+        siteId: site.id,
+        siteName: site.name,
+        address: site.address,
+        lat: site.lat,
+        lng: site.lng,
+        instructions: site.instructions,
+        window: win,
+        arrive: formatTime(st.arrive),
+        serviceStart: formatTime(st.start),
+        depart: formatTime(st.depart),
+        arriveMin: round1(st.arrive),
+        serviceStartMin: round1(st.start),
+        departMin: round1(st.depart),
+        waitMinutes: Math.round(st.start - st.arrive),
+        lbs: job.lbs,
+        temp: job.temp,
+        loadAfterLbs: st.load,
+      };
+    });
+    routes.push({
+      vehicleId: veh.id,
+      vehicleLabel: veh.label,
+      vehicleType: veh.type,
+      carrier: veh.carrier,
+      color: ROUTE_COLORS[routes.length % ROUTE_COLORS.length],
+      start: { label: veh.start.label, lat: veh.start.lat, lng: veh.start.lng, departAt: formatTime(detail.t0) },
+      stops,
+      endAt: formatTime(detail.end),
+      totalMiles: round1(detail.miles),
+      totalMinutes: Math.round(detail.end - detail.t0),
+      costUsd: round2(detail.cost),
+      peakLoadLbs: detail.peak,
+      capacityLbs: veh.capacityLbs,
+    });
+  });
+
+  const unassigned: UnassignedJob[] = [...best.unassigned]
+    .sort((a, b) => a - b)
+    .map((k) => {
+      const j = model.input.jobs[k];
+      return {
+        jobId: j.id,
+        batchId: j.batchId,
+        description: j.description,
+        pickupSiteId: j.pickupSiteId,
+        dropoffSiteId: j.dropoffSiteId,
+        lbs: j.lbs,
+        temp: j.temp,
+        reason: solver.diagnose(k),
+      };
+    });
+
+  const routedJobs = model.input.jobs.filter((_, k) => !best.unassigned.has(k));
+  return {
+    generatedAt: new Date().toISOString(),
+    matrixSource: matrix.source,
+    routes,
+    unassigned,
+    totals: {
+      jobs: model.J,
+      jobsRouted: routedJobs.length,
+      lbsRouted: routedJobs.reduce((a, j) => a + j.lbs, 0),
+      miles: round1(routes.reduce((a, r) => a + r.totalMiles, 0)),
+      vehicleMinutes: routes.reduce((a, r) => a + r.totalMinutes, 0),
+      costUsd: round2(routes.reduce((a, r) => a + r.costUsd, 0)),
+      vehiclesUsed: routes.length,
+    },
+    solver: { iterations, ms, seed: opts.seed },
+  };
+}
+
+async function attachGeometry(plan: RoutePlan, baseUrl: string) {
+  for (let i = 0; i < plan.routes.length; i++) {
+    const r = plan.routes[i];
+    if (i > 0) await sleep(1100); // public OSRM server: max ~1 request/second
+    const pts: LatLng[] = [{ lat: r.start.lat, lng: r.start.lng }, ...r.stops.map((s) => ({ lat: s.lat, lng: s.lng }))];
+    const { geometry, source } = await routeGeometry(pts, { baseUrl });
+    r.geometry = geometry as LineString;
+    r.geometrySource = source;
+  }
+}
+
+function now(): number {
+  return globalThis.performance?.now() ?? Date.now();
+}
+const round1 = (x: number) => Math.round(x * 10) / 10;
+const round2 = (x: number) => Math.round(x * 100) / 100;
+
+function stripUndefined<T extends object>(o: T): Partial<T> {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
+}
