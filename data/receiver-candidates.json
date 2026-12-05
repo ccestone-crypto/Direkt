@@ -1,0 +1,328 @@
+{
+ "meta": {
+  "generatedAt": "2026-12-05T21:40:05.235Z",
+  "source": "https://data.sf.gov/d/tvy3-wexg (DataSF Health Inspection Scores (2024-Present))",
+  "verifyAgainst": [
+   "SF Environment: Food Waste Prevention and Food Recovery Resources",
+   "SF Human Services Agency: Free Meal Sites"
+  ],
+  "notes": "Locations are real; receiving hours and food rules are not published here and must be verified before routing."
+ },
+ "candidates": [
+  {
+   "id": "dph-H0506733051",
+   "name": "Bay View Senior Services Market",
+   "address": "5030 3RD ST, San Francisco, CA",
+   "lat": 37.732941000001,
+   "lng": -122.391783000002,
+   "permitType": "Limited Service Charitable Feeding Operation",
+   "source": {
+    "name": "DataSF Health Inspection Scores (2024-Present)",
+    "url": "https://data.sf.gov/d/tvy3-wexg",
+    "recordId": "H0506733051",
+    "retrievedOn": "2026-12-05"
+   },
+   "needsVerification": [
+    "receivingHours",
+    "acceptsTemps",
+    "hasColdStorage",
+    "acceptsDropoff",
+    "canPickUp"
+   ]
+  },
+  {
+   "id": "dph-06734588",
+   "name": "Bayview Hunters Point Community Advocates Inc",
+   "address": "2095 JERROLD AVE, San Francisco, CA",
+   "lat": 37.743750000001,
+   "lng": -122.398794000002,
+   "permitType": "Limited Service Charitable Feeding Operation",
+   "source": {
+    "name": "DataSF Health Inspection Scores (2024-Present)",
+    "url": "https://data.sf.gov/d/tvy3-wexg",
+    "recordId": "06734588",
+    "retrievedOn": "2026-12-05"
+   },
+   "needsVerification": [
+    "receivingHours",
+    "acceptsTemps",
+    "hasColdStorage",
+    "acceptsDropoff",
+    "canPickUp"
+   ]
+  },
+  {
+   "id": "dph-06735034",
+   "name": "Centro Latino De San Francisco",
+   "address": "1656 15TH ST, San Francisco, CA",
+   "lat": 37.766808000001,
+   "lng": -122.421280500002,
+   "permitType": "Senior Nutrition Center",
+   "source": {
+    "name": "DataSF Health Inspection Scores (2024-Present)",
+    "url": "https://data.sf.gov/d/tvy3-wexg",
+    "recordId": "06735034",
+    "retrievedOn": "2026-12-05"
+   },
+   "needsVerification": [
+    "receivingHours",
+    "acceptsTemps",
+    "hasColdStorage",
+    "acceptsDropoff",
+    "canPickUp"
+   ]
+  },
+  {
+   "id": "dph-06734018",
+   "name": "Curry Senior Center",
+   "address": "333 TURK ST, San Francisco, CA",
+   "lat": 37.782639000001,
+   "lng": -122.414598000002,
+   "permitType": "Senior Nutrition Center",
+   "source": {
+    "name": "DataSF Health Inspection Scores (2024-Present)",
+    "url": "https://data.sf.gov/d/tvy3-wexg",
+    "recordId": "06734018",
+    "retrievedOn": "2026-12-05"
+   },
+   "needsVerification": [
+    "receivingHours",
+    "acceptsTemps",
+    "hasColdStorage",
+    "acceptsDropoff",
+    "canPickUp"
+   ]
+  },
+  {
+   "id": "dph-06733941",
+   "name": "Downtown Senior Center",
+   "address": "481 OFARRELL ST, San Francisco, CA",
+   "lat": 37.785735000001,
+   "lng": -122.412600000002,
+   "permitType": "Senior Nutrition Center",
+   "source": {
+    "name": "DataSF Health Inspection Scores (2024-Present)",
+    "url": "https://data.sf.gov/d/tvy3-wexg",
+    "recordId": "06733941",
+    "retrievedOn": "2026-12-05"
+   },
+   "needsVerification": [
+    "receivingHours",
+    "acceptsTemps",
+    "hasColdStorage",
+    "acceptsDropoff",
+    "canPickUp"
+   ]
+  },
+  {
+   "id": "dph-06762242",
+   "name": "Filipino American Development Foundation - Fec Galing Bata Program",
+   "address": "457 MINNA ST, San Francisco, CA",
+   "lat": 37.781109000001,
+   "lng": -122.407168500002,
+   "permitType": "Limited Service Charitable Feeding Operation",
+   "source": {
+    "name": "DataSF Health Inspection Scores (2024-Present)",
+    "url": "https://data.sf.gov/d/tvy3-wexg",
+    "recordId": "06762242",
+    "retrievedOn": "2026-12-05"
+   },
+   "needsVerification": [
+    "receivingHours",
+    "acceptsTemps",
+    "hasColdStorage",
+    "acceptsDropoff",
+    "canPickUp"
+   ]
+  },
+  {
+   "id": "dph-06734182",
+   "name": "Geen Mun Senior Center",
+   "address": "777 STOCKTON ST, San Francisco, CA",
+   "lat": 37.792980000001,
+   "lng": -122.407861500002,
+   "permitType": "Senior Nutrition Center",
+   "source": {
+    "name": "DataSF Health Inspection Scores (2024-Present)",
+    "url": "https://data.sf.gov/d/tvy3-wexg",
+    "recordId": "06734182",
+    "retrievedOn": "2026-12-05"
+   },
+   "needsVerification": [
+    "receivingHours",
+    "acceptsTemps",
+    "hasColdStorage",
+    "acceptsDropoff",
+    "canPickUp"
+   ]
+  },
+  {
+   "id": "dph-06743780",
+   "name": "Lady Shaw Senior Center",
+   "address": "1483 MASON ST, San Francisco, CA",
+   "lat": 37.797111000001,
+   "lng": -122.412163500002,
+   "permitType": "Senior Nutrition Center",
+   "source": {
+    "name": "DataSF Health Inspection Scores (2024-Present)",
+    "url": "https://data.sf.gov/d/tvy3-wexg",
+    "recordId": "06743780",
+    "retrievedOn": "2026-12-05"
+   },
+   "needsVerification": [
+    "receivingHours",
+    "acceptsTemps",
+    "hasColdStorage",
+    "acceptsDropoff",
+    "canPickUp"
+   ]
+  },
+  {
+   "id": "dph-06735038",
+   "name": "Mission Neighborhood Cntrs Inc",
+   "address": "362 CAPP ST, San Francisco, CA",
+   "lat": 37.760994000001,
+   "lng": -122.418513000002,
+   "permitType": "Senior Nutrition Center",
+   "source": {
+    "name": "DataSF Health Inspection Scores (2024-Present)",
+    "url": "https://data.sf.gov/d/tvy3-wexg",
+    "recordId": "06735038",
+    "retrievedOn": "2026-12-05"
+   },
+   "needsVerification": [
+    "receivingHours",
+    "acceptsTemps",
+    "hasColdStorage",
+    "acceptsDropoff",
+    "canPickUp"
+   ]
+  },
+  {
+   "id": "dph-06743935",
+   "name": "One Richmond (Richmond Neighborhood Center)",
+   "address": "802 CLEMENT ST, San Francisco, CA",
+   "lat": 37.782909000001,
+   "lng": -122.467824000002,
+   "permitType": "Limited Service Charitable Feeding Operation",
+   "source": {
+    "name": "DataSF Health Inspection Scores (2024-Present)",
+    "url": "https://data.sf.gov/d/tvy3-wexg",
+    "recordId": "06743935",
+    "retrievedOn": "2026-12-05"
+   },
+   "needsVerification": [
+    "receivingHours",
+    "acceptsTemps",
+    "hasColdStorage",
+    "acceptsDropoff",
+    "canPickUp"
+   ]
+  },
+  {
+   "id": "dph-06733893",
+   "name": "Russian American Comm Sv Assn",
+   "address": "300 ANZA ST, San Francisco, CA",
+   "lat": 37.780947000001,
+   "lng": -122.450017500002,
+   "permitType": "Senior Nutrition Center",
+   "source": {
+    "name": "DataSF Health Inspection Scores (2024-Present)",
+    "url": "https://data.sf.gov/d/tvy3-wexg",
+    "recordId": "06733893",
+    "retrievedOn": "2026-12-05"
+   },
+   "needsVerification": [
+    "receivingHours",
+    "acceptsTemps",
+    "hasColdStorage",
+    "acceptsDropoff",
+    "canPickUp"
+   ]
+  },
+  {
+   "id": "dph-06733417",
+   "name": "Self Help For The Elderly",
+   "address": "3133 TARAVAL ST, San Francisco, CA",
+   "lat": 37.741743000001,
+   "lng": -122.499882000002,
+   "permitType": "Senior Nutrition Center",
+   "source": {
+    "name": "DataSF Health Inspection Scores (2024-Present)",
+    "url": "https://data.sf.gov/d/tvy3-wexg",
+    "recordId": "06733417",
+    "retrievedOn": "2026-12-05"
+   },
+   "needsVerification": [
+    "receivingHours",
+    "acceptsTemps",
+    "hasColdStorage",
+    "acceptsDropoff",
+    "canPickUp"
+   ]
+  },
+  {
+   "id": "dph-06734598",
+   "name": "St Francis Living Room",
+   "address": "350 GOLDEN GATE AVE, San Francisco, CA",
+   "lat": 37.781694000001,
+   "lng": -122.416402500002,
+   "permitType": "Limited Service Charitable Feeding Operation",
+   "source": {
+    "name": "DataSF Health Inspection Scores (2024-Present)",
+    "url": "https://data.sf.gov/d/tvy3-wexg",
+    "recordId": "06734598",
+    "retrievedOn": "2026-12-05"
+   },
+   "needsVerification": [
+    "receivingHours",
+    "acceptsTemps",
+    "hasColdStorage",
+    "acceptsDropoff",
+    "canPickUp"
+   ]
+  },
+  {
+   "id": "dph-06735137",
+   "name": "Street Gospel Mission Church",
+   "address": "100 LARKIN ST, San Francisco, CA",
+   "lat": 37.779354000001,
+   "lng": -122.415871500002,
+   "permitType": "Limited Service Charitable Feeding Operation",
+   "source": {
+    "name": "DataSF Health Inspection Scores (2024-Present)",
+    "url": "https://data.sf.gov/d/tvy3-wexg",
+    "recordId": "06735137",
+    "retrievedOn": "2026-12-05"
+   },
+   "needsVerification": [
+    "receivingHours",
+    "acceptsTemps",
+    "hasColdStorage",
+    "acceptsDropoff",
+    "canPickUp"
+   ]
+  },
+  {
+   "id": "dph-06734597",
+   "name": "Swords To Plowshares",
+   "address": "1060 HOWARD ST, San Francisco, CA",
+   "lat": 37.778823000001,
+   "lng": -122.408757000002,
+   "permitType": "Limited Service Charitable Feeding Operation",
+   "source": {
+    "name": "DataSF Health Inspection Scores (2024-Present)",
+    "url": "https://data.sf.gov/d/tvy3-wexg",
+    "recordId": "06734597",
+    "retrievedOn": "2026-12-05"
+   },
+   "needsVerification": [
+    "receivingHours",
+    "acceptsTemps",
+    "hasColdStorage",
+    "acceptsDropoff",
+    "canPickUp"
+   ]
+  }
+ ]
+}

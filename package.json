@@ -9,12 +9,15 @@
   },
   "scripts": {
     "test": "node --test \"lib/**/*.test.ts\" \"tests/**/*.test.ts\"",
-    "routing:demo": "node scripts/demo-routing.ts",
-    "routing:offline": "node scripts/demo-routing.ts --offline",
-    "fetch:restaurants": "node scripts/fetch-restaurants.ts"
+    "fetch:restaurants": "node scripts/fetch-restaurants.ts",
+    "plan": "node scripts/plan-routes.ts",
+    "fetch:receivers": "node scripts/fetch-receiver-candidates.ts",
+    "build:base44": "esbuild base44/functions/direkt-dispatch.ts --bundle --format=esm --platform=neutral --target=es2022 --outfile=base44/dist/direkt-dispatch.js",
+    "typecheck": "tsc -p ."
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "esbuild": "^0.24.2",
     "typescript": "^7.0.2"
   }
 }

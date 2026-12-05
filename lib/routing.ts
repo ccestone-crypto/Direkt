@@ -27,7 +27,7 @@ import type {
   Site,
   UnassignedJob,
 } from "./types.ts";
-import { DEFAULT_OSRM_URL, buildMatrix, routeGeometry, sleep } from "./osrm.ts";
+import { DEFAULT_OSRM_URL, buildMatrix, haversineMatrix, routeGeometry, sleep } from "./osrm.ts";
 
 export interface RoutingOptions {
   pickupServiceMinutes?: number; // time on site to load
@@ -41,9 +41,10 @@ export interface RoutingOptions {
   geometry?: boolean; // fetch road-following polylines for the map
   osrmUrl?: string;
   matrix?: Matrix; // pass a cached matrix to skip the network
+  offline?: boolean; // straight-line estimates instead of OSRM (tests, no-network fallback)
 }
 
-const DEFAULTS = {
+const DEFAULTS: Required<Omit<RoutingOptions, "matrix" | "offline">> = {
   pickupServiceMinutes: 10,
   dropoffServiceMinutes: 10,
   trafficFactor: 1.2,
@@ -55,7 +56,7 @@ const DEFAULTS = {
   geometry: true,
   osrmUrl: DEFAULT_OSRM_URL,
 };
-type Opts = typeof DEFAULTS;
+type Opts = typeof DEFAULTS & { matrix?: Matrix; offline?: boolean };
 
 const ROUTE_COLORS = ["#2563eb", "#dc2626", "#059669", "#d97706", "#7c3aed", "#db2777", "#0891b2", "#4d7c0f"];
 
@@ -67,9 +68,10 @@ export async function planRoutes(input: RoutingInput, options: RoutingOptions = 
   const model = buildModel(input, opts);
   let matrix = options.matrix;
   if (matrix) assertMatrixMatches(matrix, model.coords);
+  else if (options.offline) matrix = haversineMatrix(model.coords);
   else matrix = await buildMatrix(model.coords, { baseUrl: opts.osrmUrl });
   const plan = solve(model, matrix, opts);
-  if (opts.geometry) await attachGeometry(plan, opts.osrmUrl);
+  if (opts.geometry && !options.offline) await attachGeometry(plan, opts.osrmUrl);
   return plan;
 }
 
@@ -190,8 +192,10 @@ function buildModel(input: RoutingInput, opts: Opts): Model {
     input.vehicles.map(
       (v) =>
         job.lbs <= v.capacityLbs &&
+        (job.cuFt == null || v.capacityCuFt == null || job.cuFt <= v.capacityCuFt) &&
         (job.temp !== "cold" || v.canCarry.cold) &&
         (job.temp !== "hot" || v.canCarry.hot) &&
+        (job.temp === "ambient" || v.tempCapacityLbs?.[job.temp] == null || job.lbs <= v.tempCapacityLbs[job.temp]!) &&
         (!v.allowedDropoffSiteIds || v.allowedDropoffSiteIds.includes(job.dropoffSiteId)),
     ),
   );
@@ -291,12 +295,18 @@ class Solver {
     const m = this.m;
     const N = this.N;
     const veh = m.input.vehicles[v];
+    if (veh.maxStops != null && seq.length > veh.maxStops) return Infinity;
+    const hotCap = veh.tempCapacityLbs?.hot ?? Infinity;
+    const coldCap = veh.tempCapacityLbs?.cold ?? Infinity;
+    let hot = 0;
+    let cold = 0;
     const stamp = ++this.stamp;
     // Leave as late as possible so the first stop isn't spent waiting.
     let t = Math.max(m.shiftStart[v], m.nodes[seq[0]].open - this.tmin[v * N + seq[0]]);
     const t0 = t;
     let miles = 0;
     let load = 0;
+    let vol = 0;
     let peak = 0;
     let pos = v;
     for (const node of seq) {
@@ -313,6 +323,10 @@ class Solver {
         if (!m.compat[nd.job][v]) return Infinity;
         load += job.lbs;
         if (load > veh.capacityLbs) return Infinity;
+        vol += job.cuFt ?? 0;
+        if (veh.capacityCuFt != null && vol > veh.capacityCuFt) return Infinity;
+        if (job.temp === "hot" && (hot += job.lbs) > hotCap) return Infinity;
+        if (job.temp === "cold" && (cold += job.lbs) > coldCap) return Infinity;
         if (load > peak) peak = load;
         this.pickStamp[nd.job] = stamp;
         this.pickDepart[nd.job] = t + nd.service;
@@ -320,6 +334,9 @@ class Solver {
         if (this.pickStamp[nd.job] !== stamp) return Infinity; // dropoff before pickup
         if (t - this.pickDepart[nd.job] > m.maxRide[nd.job]) return Infinity;
         load -= job.lbs;
+        vol -= job.cuFt ?? 0;
+        if (job.temp === "hot") hot -= job.lbs;
+        if (job.temp === "cold") cold -= job.lbs;
       }
       out?.stops.push({ node, arrive, start: t, depart: t + nd.service, load });
       t += nd.service;
@@ -525,9 +542,17 @@ class Solver {
     const compatible = vs.map((_, v) => v).filter((v) => m.compat[k][v]);
     if (compatible.length === 0) {
       if (job.temp === "cold" && !vs.some((v) => v.canCarry.cold)) return "No refrigerated vehicle available for cold food";
+      if (job.temp !== "ambient" && vs.some((v) => v.canCarry[job.temp as "hot" | "cold"])) {
+        const tc = vs.filter((v) => v.canCarry[job.temp as "hot" | "cold"]).map((v) => v.tempCapacityLbs?.[job.temp as "hot" | "cold"] ?? Infinity);
+        if (job.lbs > Math.max(...tc)) return `Too much ${job.temp} food (${job.lbs} lbs) for any available ${job.temp === "cold" ? "cooler/refrigerated" : "hot-holding"} space`;
+      }
       if (job.temp === "hot" && !vs.some((v) => v.canCarry.hot)) return "No vehicle can hot-hold this food";
-      const maxCap = Math.max(0, ...vs.filter((v) => job.temp === "ambient" || v.canCarry[job.temp]).map((v) => v.capacityLbs));
+      const suitable = vs.filter((v) => job.temp === "ambient" || v.canCarry[job.temp]);
+      const maxCap = Math.max(0, ...suitable.map((v) => v.capacityLbs));
       if (job.lbs > maxCap) return `Batch (${job.lbs} lbs) exceeds every suitable vehicle's capacity (max ${maxCap} lbs)`;
+      if (job.cuFt != null && suitable.every((v) => v.capacityCuFt != null && job.cuFt! > v.capacityCuFt)) {
+        return `Batch (${job.cuFt} cu ft) doesn't fit in any suitable vehicle's cargo space`;
+      }
       return "No vehicle is allowed to deliver to this receiver";
     }
     const direct = this.tmin[p * N + d];
@@ -601,6 +626,7 @@ function solve(model: Model, matrix: Matrix, opts: Opts): RoutePlan {
       costUsd: round2(detail.cost),
       peakLoadLbs: detail.peak,
       capacityLbs: veh.capacityLbs,
+      capacityCuFt: veh.capacityCuFt,
     });
   });
 

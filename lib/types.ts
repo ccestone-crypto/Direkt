@@ -34,10 +34,11 @@ export interface Job {
   pickupWindow: TimeWindow; // when the kitchen can hand it over
   dropoffWindow: TimeWindow; // when the receiver can accept it
   maxRideMinutes?: number; // max time in the vehicle (food safety)
+  cuFt?: number; // volume, for trunk-space limits (omit to skip the volume check)
   priority?: number; // weights the penalty for leaving it unrouted (default 1)
 }
 
-export type VehicleType = "volunteer_car" | "reefer_van" | "receiver_van" | "cargo_bike";
+export type VehicleType = "gig_car" | "volunteer_car" | "reefer_van" | "receiver_van" | "cargo_bike";
 
 export interface Vehicle {
   id: string;
@@ -47,7 +48,10 @@ export interface Vehicle {
   start: LatLng & { label: string };
   shift: TimeWindow;
   capacityLbs: number;
+  capacityCuFt?: number; // trunk / cargo volume
   canCarry: { hot: boolean; cold: boolean };
+  tempCapacityLbs?: { hot?: number; cold?: number }; // e.g. cooler / hot-bag limits; omit = no extra limit
+  maxStops?: number; // keep offers short enough that drivers accept them
   costPerMile: number;
   costPerHour: number;
   fixedCost: number; // dispatch fee if the vehicle is used at all
@@ -112,6 +116,7 @@ export interface PlannedRoute {
   costUsd: number;
   peakLoadLbs: number;
   capacityLbs: number;
+  capacityCuFt?: number;
   geometry?: LineString;
   geometrySource?: "osrm" | "straight-line";
 }

@@ -6,7 +6,7 @@ import { haversineMatrix } from "../lib/osrm.ts";
 import { supplierManifest, routesToCSV } from "../lib/manifest.ts";
 import type { RoutePlan, RoutingInput } from "../lib/types.ts";
 
-const input: RoutingInput = JSON.parse(readFileSync(new URL("../data/sf-routing-sample.json", import.meta.url), "utf8"));
+const input: RoutingInput = JSON.parse(readFileSync(new URL("./fixtures/routing-input.json", import.meta.url), "utf8"));
 const matrix = haversineMatrix(routingCoords(input)); // offline, deterministic
 
 function assertFeasible(plan: RoutePlan, inp: RoutingInput) {
