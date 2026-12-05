@@ -60,6 +60,7 @@ export interface SurplusBatchRecord {
   availableUntil: string; // "HH:MM" last hand-off time
   mustDeliverBy?: string; // "HH:MM" food-safety deadline
   maxRideMinutes?: number;
+  deductionUsd?: number; // from the deduction engine; higher-value batches get routed first when capacity is short
 }
 
 export interface MatchRecord {

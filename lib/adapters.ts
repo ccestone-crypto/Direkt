@@ -2,7 +2,10 @@
 // Anything that can't be routed truthfully (missing coordinates, receiver
 // closed that day, outside SF) is excluded and reported in `issues`, not guessed.
 
-import type { Job, RoutingInput, Site, Vehicle } from "./types.ts";
+import type { FoodCategory, Job, Restaurant, RoutingInput, Site, SurplusEntry, Temp, Vehicle } from "./types.ts";
+import { CATEGORIES } from "./types.ts";
+import { lineDeduction } from "./deduction.ts";
+import { preparedFoodHold } from "./surplus.ts";
 import type { MatchRecord, ReceiverRecord, RestaurantRecord, SurplusBatchRecord } from "./contracts.ts";
 import { WEEKDAYS } from "./contracts.ts";
 import { parseTime } from "./routing.ts";
@@ -41,7 +44,8 @@ export function buildRoutingInput(args: BuildInputArgs): { input: RoutingInput; 
       continue;
     }
     if (!inSanFrancisco(r.lat!, r.lng!)) {
-      issues.push({ kind: "restaurant", id: r.id, message: "Outside San Francisco service area" });
+      const sfo = r.zip === "94128" || /airport/i.test(r.address);
+      issues.push({ kind: "restaurant", id: r.id, message: sfo ? "At SFO (San Mateo County), outside the SF service area" : "Outside San Francisco service area" });
       continue;
     }
     restaurants.set(r.id, r);
@@ -122,6 +126,8 @@ export function buildRoutingInput(args: BuildInputArgs): { input: RoutingInput; 
       pickupWindow: { start: b.readyAt, end: b.availableUntil },
       dropoffWindow: { start: hhmm(window.open), end: hhmm(window.close) },
       maxRideMinutes: b.maxRideMinutes,
+      // Leaving a batch unrouted forfeits its deduction, so weight by value ($100 ≈ +1).
+      priority: b.deductionUsd != null ? 1 + b.deductionUsd / 100 : undefined,
     });
   }
 
@@ -145,4 +151,87 @@ function validCoord(lat?: number | null, lng?: number | null): boolean {
 
 function hhmm(min: number): string {
   return `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(Math.round(min % 60)).padStart(2, "0")}`;
+}
+
+// ---------- Track A surplus entries → routable batches ----------
+
+/** Which temperature class a food category travels in. */
+export const CATEGORY_TEMP: Record<FoodCategory, Temp> = {
+  hot_prepared: "hot",
+  cold_prepared: "cold",
+  protein: "cold",
+  dairy: "cold",
+  produce: "ambient",
+  bakery: "ambient",
+  packaged: "ambient",
+};
+
+export interface EntryBatchOptions {
+  handoffMinutes?: number; // how long after readyAt the kitchen can hand food over (default 120)
+  hotMaxRideMinutes?: number; // food-safety limit for hot food in a vehicle (default 60)
+  timeZone?: string; // default America/Los_Angeles
+}
+
+/**
+ * Splits one surplus entry (Clara's entry screen) into one batch per temperature
+ * class, since hot, cold and ambient food ride differently. Items held back for food
+ * safety stay out and are reported. Each batch carries its deduction so routing can
+ * favor high-value batches when capacity is short.
+ */
+export function batchesFromEntry(
+  entry: SurplusEntry,
+  location: Pick<Restaurant, "id" | "safety" | "inspection">,
+  opts: EntryBatchOptions = {},
+): { batches: SurplusBatchRecord[]; issues: AdapterIssue[] } {
+  const issues: AdapterIssue[] = [];
+  const hold = preparedFoodHold(location);
+  const ready = localHHMM(entry.readyAt, opts.timeZone ?? "America/Los_Angeles");
+  const until = hhmm(parseTime(ready) + (opts.handoffMinutes ?? 120));
+  const groups = new Map<Temp, { lbs: number; names: string[]; deduction: number; prepared: boolean }>();
+  for (const item of entry.items) {
+    if (hold && CATEGORIES[item.category].prepared) {
+      issues.push({ kind: "batch", id: `${entry.id}:${item.id}`, message: hold });
+      continue;
+    }
+    const temp = CATEGORY_TEMP[item.category];
+    const g = groups.get(temp) ?? { lbs: 0, names: [], deduction: 0, prepared: false };
+    g.lbs += item.pounds;
+    g.names.push(item.name);
+    g.deduction += lineDeduction(
+      { name: item.name, quantity: item.quantity, unitBasis: item.unitBasis, unitFmv: item.unitFmv },
+      { safeHarbor: entry.safeHarbor },
+    ).deduction;
+    g.prepared ||= CATEGORIES[item.category].prepared;
+    groups.set(temp, g);
+  }
+  const batches: SurplusBatchRecord[] = [...groups].map(([temp, g]) => ({
+    id: `${entry.id}-${temp}`,
+    restaurantId: entry.locationId,
+    description: g.names.join(", "),
+    lbs: Math.round(g.lbs * 10) / 10,
+    temp,
+    prepared: g.prepared,
+    readyAt: ready,
+    availableUntil: until,
+    maxRideMinutes: temp === "hot" ? (opts.hotMaxRideMinutes ?? 60) : undefined,
+    deductionUsd: Math.round(g.deduction * 100) / 100,
+  }));
+  return { batches, issues };
+}
+
+/** Fills missing restaurant coordinates from a geocode overlay (data/restaurant-geocodes.json). */
+export function applyGeocodes<T extends { id: string; lat: number | null; lng: number | null }>(
+  restaurants: T[],
+  overlay: Record<string, { lat: number; lng: number }>,
+): T[] {
+  return restaurants.map((r) => (r.lat == null && overlay[r.id] ? { ...r, lat: overlay[r.id].lat, lng: overlay[r.id].lng } : r));
+}
+
+function localHHMM(iso: string, timeZone: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) throw new Error(`Bad readyAt "${iso}"`);
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(d);
+  const h = parts.find((p) => p.type === "hour")!.value;
+  const m = parts.find((p) => p.type === "minute")!.value;
+  return `${h}:${m}`;
 }
