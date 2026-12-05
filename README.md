@@ -159,6 +159,20 @@ Cost: each sample is N² matrix elements (N = vehicles + 2 × batches), billed b
   events, capacity planning and a year-end deduction outlook. `lib/volunteer.ts`: volunteer
   hour logs with receiver sign-off.
 
+## Multi-stop trips
+
+One driver can chain several pickups and drop-offs in a single trip. The solver orders the
+stops to minimize total cost within every time window, capacity and food-safety limit, so
+nearby batches going the same way ride together instead of each taking its own trip.
+Batches at the same address are one visit: one arrival and 10 minutes for the first batch,
+then 3 minutes per extra batch. Offer stop limits count addresses, not batches.
+
+**Order stacking** (`lib/stacking.ts`): while a driver is mid-trip, `proposeAddOn` re-plans
+their remaining stops from where they are, plus nearby unassigned batches. Food already on
+board keeps its food-safety clock, and committed stops can't be dropped. If a batch fits,
+the driver gets an add-on offer with extra pay (or extra volunteer hours). `acceptAddOn`
+merges it into the trip, and the added batches get their own pickup codes and PINs.
+
 ## Dispatch map
 
 `lib/dispatch.ts` turns a plan into the dispatch view: one pin per site, colored by kind

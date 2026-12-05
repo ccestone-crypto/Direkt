@@ -31,6 +31,8 @@
 //   handoff        { order, code, now? }                        → { ok, order, error? } restaurant enters/scans the driver's code
 //   pickup         { trip, order, evidence: { actualLbs, tempF?, photoUrl? }, now? } → { trip, order }
 //   dropoff        { trip, order, pin, evidence: { signedBy, tempF?, photoUrl? }, now? } → { ok, trip?, order, error? }
+//   proposeAddOn   { state, trip, here?, now? }                 → AddOnOffer | null (stack a nearby batch onto an active trip)
+//   acceptAddOn    { state, trip, addOn, now? }                 → { state, trip, offer, orders } (orders = new codes for added batches)
 //   Never send stored Orders straight to a client: always go through orderView, which hides the other parties' codes.
 //
 // Donation records (Step 7). `history` = DonationHistory (lib/records.ts) from your entities,
@@ -58,6 +60,7 @@ import {
 } from "../../lib/drivers.ts";
 import { supplierManifest } from "../../lib/manifest.ts";
 import { buildDispatchView } from "../../lib/dispatch.ts";
+import { acceptAddOn, proposeAddOn } from "../../lib/stacking.ts";
 import {
   cancelOrders,
   completeDropoff,
@@ -150,6 +153,13 @@ export async function handle(body: any, ctx: HandleContext = {}): Promise<unknow
     }
     case "volunteerSummary":
       return volunteerHoursSummary(body.logs, body.driverId);
+    case "proposeAddOn":
+      return proposeAddOn(body.state, body.trip, { ...(body.options ?? {}), here: body.here, now: body.now });
+    case "acceptAddOn": {
+      const res = acceptAddOn(body.state, body.trip, body.addOn, body.now);
+      const orders = ordersFromOffer(res.offer, body.now).filter((o) => body.addOn.addedJobIds.includes(o.jobId));
+      return { ...res, orders };
+    }
     case "createOrders":
       return ordersFromOffer(body.offer, body.now);
     case "cancelOrders":
