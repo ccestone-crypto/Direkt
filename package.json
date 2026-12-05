@@ -9,10 +9,21 @@
   },
   "scripts": {
     "test": "node --test \"lib/**/*.test.ts\"",
-    "fetch:restaurants": "node scripts/fetch-restaurants.ts"
+    "fetch:restaurants": "node scripts/fetch-restaurants.ts",
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc -p ."
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "next": "^16.5.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   }
 }
