@@ -3,13 +3,15 @@
 //   node scripts/demo-routing.ts --refresh  re-fetch the road matrix
 //   node scripts/demo-routing.ts --offline  straight-line estimates, no network
 // Writes out/plan.json, out/routes.geojson, out/manifest.csv,
-// out/carrier-packets.txt and out/map.html (open it in a browser).
+// out/carrier-packets.txt, out/map.html (open it in a browser) and out/dispatch.json
+// (the view the React dispatch map renders).
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { planRoutes, routingCoords } from "../lib/routing.ts";
 import { buildMatrix, haversineMatrix } from "../lib/osrm.ts";
 import { carrierPacketText, planToGeoJSON, routesToCSV, supplierManifest } from "../lib/manifest.ts";
+import { buildDispatchView } from "../lib/dispatch.ts";
 import type { Matrix, RoutingInput } from "../lib/types.ts";
 
 const args = new Set(process.argv.slice(2));
@@ -61,7 +63,8 @@ await writeFile(new URL("routes.geojson", out), JSON.stringify(geojson, null, 2)
 await writeFile(new URL("manifest.csv", out), routesToCSV(plan.routes));
 await writeFile(new URL("carrier-packets.txt", out), carrierPacketText(manifest));
 await writeFile(new URL("map.html", out), mapHtml(geojson, manifest, input));
-console.log("Wrote out/plan.json, out/routes.geojson, out/manifest.csv, out/carrier-packets.txt, out/map.html");
+await writeFile(new URL("dispatch.json", out), JSON.stringify(buildDispatchView(plan, input.sites), null, 2));
+console.log("Wrote out/plan.json, out/routes.geojson, out/manifest.csv, out/carrier-packets.txt, out/map.html, out/dispatch.json");
 
 function mapHtml(geojson: unknown, m: ReturnType<typeof supplierManifest>, inp: RoutingInput): string {
   const sites = inp.sites.map((s) => ({ name: s.name, kind: s.kind, lat: s.lat, lng: s.lng }));
