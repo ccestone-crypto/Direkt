@@ -1,0 +1,418 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<!-- Sign-up demo: mirrors lib/onboarding.ts. Example data only; files stay in the browser. -->
+<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
+<title>Direkt Sign-Up Demo</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: one working column. A party picker strip on top, then the active tab (applicant form or HQ queue). */
+:root {
+  --bg: #f6f8f7; --surface: #ffffff; --ink: #15211c; --muted: #5a6b64; --line: #d9e2de;
+  --accent: #1d6b4c; --accent-ink: #ffffff; --accent-soft: #e3f1ea;
+  --ok: #1f7a46; --ok-soft: #e2f3e8; --warn: #9a5b0c; --warn-soft: #fbefdc; --bad: #b3261e; --bad-soft: #fbe6e4; --info: #2c5c8f; --info-soft: #e5eef8;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0f1613; --surface: #17211d; --ink: #e5eee9; --muted: #9db1a8; --line: #2a3a33;
+  --accent: #4fb889; --accent-ink: #0b1a13; --accent-soft: #1b3328;
+  --ok: #5fcf8e; --ok-soft: #173326; --warn: #e8b061; --warn-soft: #33270f; --bad: #f08a80; --bad-soft: #3a1b18; --info: #8cb8ea; --info-soft: #182839;
+  color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0f1613; --surface: #17211d; --ink: #e5eee9; --muted: #9db1a8; --line: #2a3a33;
+  --accent: #4fb889; --accent-ink: #0b1a13; --accent-soft: #1b3328;
+  --ok: #5fcf8e; --ok-soft: #173326; --warn: #e8b061; --warn-soft: #33270f; --bad: #f08a80; --bad-soft: #3a1b18; --info: #8cb8ea; --info-soft: #182839;
+  color-scheme: dark; }
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.5 var(--sans); }
+.wrap { max-width: 980px; margin: 0 auto; padding-block: 28px 64px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 20px; }
+header h1 { font-size: 1.6rem; margin: 0 0 4px; letter-spacing: -0.01em; text-wrap: balance; }
+header p { margin: 0; color: var(--muted); max-width: 68ch; }
+.demo-note { font-size: 0.85rem; background: var(--info-soft); color: var(--info); border-radius: 8px; padding: 8px 12px; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.tab { font: 600 0.95rem var(--sans); background: none; border: 0; color: var(--muted); padding: 10px 14px; border-bottom: 2px solid transparent; cursor: pointer; }
+.tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+.tab .count { font: 500 0.75rem var(--mono); background: var(--accent-soft); color: var(--accent); border-radius: 999px; padding: 1px 7px; margin-left: 6px; }
+.parties { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.party { text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px; cursor: pointer; color: var(--ink); font: inherit; display: grid; gap: 4px; }
+.party b { font-size: 0.95rem; }
+.party span { font-size: 0.8rem; color: var(--muted); }
+.party .role { font: 500 0.7rem var(--mono); text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent); }
+.party[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 20px; display: grid; gap: 18px; min-width: 0; }
+.panel h2 { margin: 0; font-size: 1.15rem; }
+.panel h3 { margin: 0 0 8px; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; }
+.row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; justify-content: space-between; }
+.progress { display: flex; align-items: center; gap: 10px; font-size: 0.85rem; color: var(--muted); }
+.bar { width: 160px; height: 8px; background: var(--line); border-radius: 999px; overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .25s; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+label.f { display: grid; gap: 4px; font-size: 0.85rem; font-weight: 600; min-width: 0; }
+label.f small { font-weight: 400; color: var(--muted); }
+input[type=text], input[type=email], input[type=tel], input[type=number], input[type=date], select { font: 0.95rem var(--sans); padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); width: 100%; }
+input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.checks { display: flex; gap: 10px; flex-wrap: wrap; font-weight: 400; }
+.checks label { display: flex; gap: 6px; align-items: center; font-size: 0.9rem; }
+.docs { display: grid; gap: 10px; }
+.doc { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: grid; gap: 8px; }
+.doc-head { display: flex; gap: 10px; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; }
+.doc-head b { font-size: 0.95rem; }
+.doc p { margin: 0; color: var(--muted); font-size: 0.85rem; max-width: 70ch; }
+.doc-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 0.85rem; }
+.file { font: 0.8rem var(--mono); color: var(--muted); word-break: break-all; }
+.chip { font: 500 0.72rem var(--mono); text-transform: uppercase; letter-spacing: 0.05em; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.c-missing { background: var(--line); color: var(--muted); }
+.c-uploaded, .c-submitted { background: var(--info-soft); color: var(--info); }
+.c-verified, .c-approved { background: var(--ok-soft); color: var(--ok); }
+.c-rejected { background: var(--bad-soft); color: var(--bad); }
+.c-needs_info, .c-draft, .c-external { background: var(--warn-soft); color: var(--warn); }
+button.btn { font: 600 0.9rem var(--sans); border-radius: 8px; padding: 8px 14px; cursor: pointer; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+button.danger { color: var(--bad); }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+.problems { margin: 0; padding: 10px 14px 10px 30px; background: var(--warn-soft); color: var(--warn); border-radius: 8px; font-size: 0.88rem; }
+.problems:empty { display: none; }
+.sign { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.sign input { max-width: 260px; }
+.queue { display: grid; gap: 10px; }
+.app-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; cursor: pointer; background: var(--surface); text-align: left; color: var(--ink); font: inherit; }
+.app-row[aria-current="true"] { border-color: var(--accent); }
+.app-row small { color: var(--muted); display: block; }
+.mono { font-family: var(--mono); font-size: 0.85rem; }
+.kv { display: grid; grid-template-columns: minmax(140px, max-content) 1fr; gap: 4px 14px; font-size: 0.9rem; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.reject { display: flex; gap: 6px; flex-wrap: wrap; }
+.reject input { max-width: 260px; }
+.history { font: 0.8rem var(--mono); color: var(--muted); margin: 0; padding-left: 18px; }
+.cycle { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; font-size: 0.85rem; }
+.cycle div { background: var(--accent-soft); border-radius: 8px; padding: 8px 10px; }
+.cycle b { display: block; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--accent); }
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(18px + env(safe-area-inset-bottom, 0px)); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 8px; font-size: 0.9rem; }
+.empty { color: var(--muted); font-size: 0.9rem; }
+@media (prefers-reduced-motion: reduce) { .bar i { transition: none; } }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header>
+    <h1>Join Direkt</h1>
+    <p>Each party signs up once, with the documents that make donations deductible and pickups safe. HQ checks every document before anyone joins the nightly cycle.</p>
+  </header>
+  <p class="demo-note">Demo: the forms are pre-filled with example data, and uploaded files stay in your browser. Nothing is sent anywhere. In the real app, files go to secure storage and HQ reviews them.</p>
+
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" id="tab-apply" aria-selected="true" aria-controls="view-apply">Sign up</button>
+    <button class="tab" role="tab" id="tab-hq" aria-selected="false" aria-controls="view-hq">HQ review<span class="count" id="queue-count">0</span></button>
+  </div>
+
+  <section id="view-apply" role="tabpanel" aria-labelledby="tab-apply" style="display:grid;gap:16px">
+    <div class="parties" id="parties" aria-label="Who are you signing up as?"></div>
+    <div class="panel" id="form-panel"></div>
+  </section>
+
+  <section id="view-hq" role="tabpanel" aria-labelledby="tab-hq" hidden style="display:grid;gap:16px">
+    <div class="panel">
+      <div class="row"><h2>Applications</h2><span class="empty" id="queue-empty">Submit an application on the Sign up tab to see it here.</span></div>
+      <div class="queue" id="queue"></div>
+    </div>
+    <div class="panel" id="review-panel" hidden></div>
+  </section>
+</div>
+<div class="toast" id="toast" hidden role="status"></div>
+
+<script>
+// Mirrors lib/onboarding.ts in the Direkt repo (requirements, validation, review rules).
+const REQ = {
+  restaurant: { role: "Supply", title: "Restaurant or food business", summary: "Donate surplus and get audit-ready deduction records.",
+    fields: [
+      ["legalName","Legal business name","text",true,"Bay Table Kitchen LLC"],
+      ["dba","Doing business as","text",false,"Bay Table"],
+      ["address","Location address (San Francisco)","text",true,"1946 Market St, San Francisco, CA 94102"],
+      ["ein","EIN","ein",true,"12-3456789","Format 12-3456789. The deduction belongs to this taxpayer."],
+      ["entityType","Entity type","select",true,"c_corp",null,["c_corp","s_corp","partnership","sole_prop"]],
+      ["contactEmail","Contact email","email",true,"manager@example.com"],
+      ["taxableIncome","Estimated taxable income (for the 15% limit)","number",false,"950000","Your accountant can add this later."]],
+    docs: [
+      ["business_registration","SF Business Registration Certificate","Confirms the business and matches it to the city's registry.",true,true],
+      ["health_permit","SF DPH health permit","Required to donate prepared food; HQ also checks recent inspection results.",true,true],
+      ["donor_agreement","Food donation agreement (SB 1383)","California requires a written agreement between large food generators and food recovery organizations.",true,false,"sign"]] },
+  food_program: { role: "Demand", title: "Food bank, pantry, shelter or meal program", summary: "Receive donations you can actually use, with advance notice.",
+    fields: [
+      ["legalName","Organization legal name","text",true,"Mission Community Meals"],
+      ["address","Receiving address (San Francisco)","text",true,"225 Potrero Ave, San Francisco, CA 94103"],
+      ["ein","EIN","ein",true,"98-7654321"],
+      ["programType","Program type","select",true,"meal_program",null,["meal_program","shelter","pantry","food_bank"]],
+      ["accepts","Food you can accept","multi",true,["hot","cold","ambient"],null,["hot","cold","frozen","ambient"]],
+      ["coldStorage","Refrigerated storage on site","bool",true,true],
+      ["receivingHours","Receiving hours","text",true,"Mon–Sat 6:00pm–10:00pm"],
+      ["contactEmail","Contact email","email",true,"kitchen@example.org"]],
+    docs: [
+      ["irs_determination","IRS 501(c)(3) determination letter","The enhanced deduction (IRC §170(e)(3)) only applies to gifts to qualifying charities that use the food to care for people in need. HQ also checks the EIN in the IRS Tax Exempt Organization Search.",true,false],
+      ["food_safety","Food safety permit or food handler certificate","Shows the site can store and serve donated food safely.",true,true],
+      ["recipient_agreement","Food recovery agreement (SB 1383)","The written agreement donors need for SB 1383, plus the use-of-property statement for the donor's tax record.",true,false,"sign"]] },
+  driver: { role: "Transport", title: "Paid driver", summary: "Earn money moving food, sized to your trunk.",
+    fields: [
+      ["fullName","Full name","text",true,"Sam Rivera"],
+      ["dateOfBirth","Date of birth","date",true,"1996-04-12","You must be at least 18."],
+      ["phone","Mobile phone","tel",true,"415-555-0142"],
+      ["vehicle","Vehicle (year, make, model)","text",true,"2019 hatchback"],
+      ["trunkCuFt","Trunk space (cu ft)","number",true,"20"],
+      ["equipment","Equipment","multi",false,["insulated_bags","cooler"],null,["insulated_bags","cooler","refrigerated"]]],
+    docs: [
+      ["drivers_license","Driver's license (front)","Confirms you can legally drive.",true,true],
+      ["auto_insurance","Proof of auto insurance","Required for every trip.",true,true],
+      ["background_check","Background check","Run by a screening provider after you consent. Direkt only sees the result.",true,false,"external"],
+      ["payout_account","Payout account","Set up with the payments provider. Direkt never sees your bank details.",true,false,"external"]] },
+  volunteer: { role: "Transport", title: "Student volunteer driver", summary: "Log verified service hours driving for food programs.",
+    fields: [
+      ["fullName","Full name","text",true,"Jordan Lee"],
+      ["dateOfBirth","Date of birth","date",true,"2005-09-03","You must be at least 18 to drive."],
+      ["school","School","text",true,"City College of San Francisco"],
+      ["studentId","Student ID (for your hours log)","text",false,"S1234567"],
+      ["email","Email","email",true,"jordan@example.edu"],
+      ["trunkCuFt","Trunk space (cu ft)","number",true,"14"],
+      ["equipment","Equipment","multi",false,["insulated_bags"],null,["insulated_bags","cooler"]]],
+    docs: [
+      ["drivers_license","Driver's license (front)","Confirms you can legally drive.",true,true],
+      ["auto_insurance","Proof of auto insurance","Required for every trip.",true,true],
+      ["volunteer_waiver","Volunteer liability waiver","Covers you and the food programs while you volunteer.",true,false,"sign"]] },
+  carrier: { role: "Transport", title: "Food rescue or refrigerated carrier", summary: "Take large and cold loads, with manifests for your drivers.",
+    fields: [
+      ["legalName","Company legal name","text",true,"Coldline Courier Co."],
+      ["ein","EIN","ein",true,"45-6789012"],
+      ["contactEmail","Dispatch contact email","email",true,"dispatch@example.com"],
+      ["fleet","Vehicles (count, refrigerated count)","text",true,"6 vans, 4 refrigerated"]],
+    docs: [
+      ["insurance_coi","Certificate of insurance (commercial auto)","Covers your vehicles and drivers on Direkt routes.",true,true],
+      ["carrier_agreement","Carrier services agreement","Terms for routes, manifests and food-safety handling.",true,false,"sign"],
+      ["reefer_logs","Sample refrigeration temperature log","Shows cold loads stay at 41°F or below.",false,false]] },
+};
+const TODAY = new Date().toISOString().slice(0, 10);
+const plusDays = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+let party = "food_program";
+const drafts = {};
+const apps = [];
+let selected = null;
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const toast = (m) => { const t = $("toast"); t.textContent = m; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => (t.hidden = true), 2600); };
+const label = (s) => s.replace(/_/g, " ");
+
+function draftFor(p) {
+  if (!drafts[p]) {
+    const r = REQ[p];
+    const fields = {};
+    for (const [k, , , , ex] of r.fields) fields[k] = Array.isArray(ex) ? [...ex] : ex;
+    const docs = {};
+    for (const [k, , , , expires, kind] of r.docs) docs[k] = { status: kind === "external" ? "external" : "missing", expiresOn: expires ? plusDays(300) : undefined };
+    drafts[p] = { id: `APP-${Math.random().toString(36).slice(2, 7).toUpperCase()}`, party: p, fields, docs, status: "draft", history: [] };
+  }
+  return drafts[p];
+}
+
+function validate(a) {
+  const r = REQ[a.party], out = [];
+  for (const [k, lab, kind, req] of r.fields) {
+    const v = a.fields[k];
+    const empty = v == null || v === "" || (Array.isArray(v) && !v.length);
+    if (empty) { if (req) out.push(`${lab} is required`); continue; }
+    if (kind === "ein" && !/^\d{2}-\d{7}$/.test(v)) out.push(`${lab}: use the format 12-3456789`);
+    if (kind === "email" && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) out.push(`${lab}: not a valid email`);
+    if (kind === "date" && k === "dateOfBirth") {
+      const [y, m, d] = v.split("-").map(Number), t = new Date();
+      let age = t.getFullYear() - y; if (t.getMonth() + 1 < m || (t.getMonth() + 1 === m && t.getDate() < d)) age--;
+      if (age < 18) out.push(`${lab}: you must be at least 18 to drive`);
+    }
+  }
+  for (const [k, lab, , req, expires, kind] of r.docs) {
+    const d = a.docs[k];
+    if (!req || kind === "external") continue;
+    if (d.status === "missing") out.push(kind === "sign" ? `Sign the ${lab}` : `Upload your ${lab}`);
+    else if (d.status === "rejected") out.push(`${lab} was rejected: ${d.note}`);
+    else if (expires && !d.expiresOn) out.push(`${lab}: add its expiration date`);
+    else if (expires && d.expiresOn <= TODAY) out.push(`${lab} has expired`);
+  }
+  return out;
+}
+
+function blockers(a) {
+  const out = validate(a);
+  for (const [k, lab, , req] of REQ[a.party].docs) if (req && a.docs[k].status !== "verified") out.push(`${lab} isn't verified yet`);
+  return [...new Set(out)];
+}
+
+// ---------- applicant ----------
+function renderParties() {
+  $("parties").innerHTML = Object.entries(REQ).map(([k, r]) =>
+    `<button class="party" aria-pressed="${k === party}" data-party="${k}"><span class="role">${r.role}</span><b>${esc(r.title)}</b><span>${esc(r.summary)}</span></button>`).join("");
+}
+
+function renderForm() {
+  const r = REQ[party], a = draftFor(party);
+  const done = r.docs.filter(([k, , , req, , kind]) => req && kind !== "external" && a.docs[k].status !== "missing").length;
+  const total = r.docs.filter(([, , , req, , kind]) => req && kind !== "external").length;
+  const locked = a.status !== "draft" && a.status !== "needs_info";
+  const field = ([k, lab, kind, req, , help, options]) => {
+    const v = a.fields[k], id = `f-${party}-${k}`, dis = locked ? "disabled" : "";
+    let control;
+    if (kind === "select") control = `<select id="${id}" data-field="${k}" ${dis}>${options.map((o) => `<option value="${o}" ${o === v ? "selected" : ""}>${label(o)}</option>`).join("")}</select>`;
+    else if (kind === "multi") control = `<div class="checks">${options.map((o) => `<label><input type="checkbox" id="${id}-${o}" data-multi="${k}" value="${o}" ${(v || []).includes(o) ? "checked" : ""} ${dis}> ${label(o)}</label>`).join("")}</div>`;
+    else if (kind === "bool") control = `<div class="checks"><label><input type="checkbox" id="${id}" data-bool="${k}" ${v ? "checked" : ""} ${dis}> Yes</label></div>`;
+    else control = `<input id="${id}" data-field="${k}" type="${kind === "ein" ? "text" : kind}" value="${esc(v)}" ${kind === "ein" ? 'inputmode="numeric" placeholder="12-3456789"' : ""} ${dis}>`;
+    return `<label class="f" for="${id}">${esc(lab)}${req ? "" : " <small>(optional)</small>"}${control}${help ? `<small>${esc(help)}</small>` : ""}</label>`;
+  };
+  const doc = ([k, lab, why, req, expires, kind]) => {
+    const d = a.docs[k], id = `d-${party}-${k}`;
+    let act = "";
+    if (kind === "external") act = `<span class="file">Completed with an outside provider after you submit. HQ sees only pass or fail.</span>`;
+    else if (kind === "sign") act = d.status === "missing" && !locked
+      ? `<span class="sign"><input type="text" id="${id}-name" placeholder="Type your full name to sign"><button class="btn" data-sign="${k}">Sign agreement</button></span>`
+      : `<span class="file">${d.fileName ? esc(d.fileName) : ""}</span>`;
+    else act = `${!locked ? `<label class="btn" for="${id}" style="display:inline-block">${d.status === "missing" ? "Upload file" : "Replace file"}</label><input type="file" id="${id}" data-upload="${k}" accept=".pdf,image/*" hidden>` : ""}
+      <span class="file">${d.fileName ? esc(d.fileName) : "PDF or photo"}</span>
+      ${expires ? `<label class="f" style="font-weight:400" for="${id}-exp">Expires <input type="date" id="${id}-exp" data-exp="${k}" value="${d.expiresOn ?? ""}" ${locked ? "disabled" : ""}></label>` : ""}`;
+    const chip = kind === "external" ? "external" : d.status;
+    return `<div class="doc"><div class="doc-head"><b>${esc(lab)}${req ? "" : " <small>(optional)</small>"}</b><span class="chip c-${chip}">${chip === "external" ? "provider check" : label(d.status)}</span></div>
+      <p>${esc(why)}</p>${d.note ? `<p style="color:var(--bad)">HQ: ${esc(d.note)}</p>` : ""}<div class="doc-actions">${act}</div></div>`;
+  };
+  const problems = validate(a);
+  $("form-panel").innerHTML = `
+    <div class="row"><h2>${esc(r.title)}</h2>
+      <div class="progress"><span class="chip c-${a.status}">${label(a.status)}</span><span>${done}/${total} documents</span><span class="bar"><i style="width:${total ? (done / total) * 100 : 100}%"></i></span></div></div>
+    <div><h3>Details</h3><div class="fields">${r.fields.map(field).join("")}</div></div>
+    <div><h3>Documents</h3><div class="docs">${r.docs.map(doc).join("")}</div></div>
+    <ul class="problems" id="problems">${locked ? "" : problems.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>
+    <div class="row">
+      <span class="empty">${locked ? (a.status === "approved" ? "Approved. This account now takes part in the nightly cycle." : "Submitted. HQ is reviewing your documents.") : problems.length ? `${problems.length} thing${problems.length > 1 ? "s" : ""} left before you can submit.` : "Everything's in. Submit for review."}</span>
+      ${locked ? `<button class="btn" data-goto-hq>See it in HQ review</button>` : `<button class="btn primary" id="submit" ${problems.length ? "disabled" : ""}>Submit for review</button>`}
+    </div>`;
+}
+
+document.addEventListener("click", (e) => {
+  const p = e.target.closest("[data-party]");
+  if (p) { party = p.dataset.party; renderParties(); renderForm(); return; }
+  const s = e.target.closest("[data-sign]");
+  if (s) {
+    const k = s.dataset.sign, name = $(`d-${party}-${k}-name`).value.trim();
+    if (name.length < 3) { toast("Type your full name to sign"); return; }
+    const a = draftFor(party);
+    a.docs[k] = { ...a.docs[k], status: "uploaded", fileName: `Signed by ${name} on ${TODAY}` };
+    a.history.push(`signed ${k}`); renderForm(); toast("Agreement signed"); return;
+  }
+  if (e.target.id === "submit") {
+    const a = draftFor(party);
+    if (validate(a).length) return;
+    a.status = "submitted"; a.history.push(`submitted ${new Date().toLocaleTimeString()}`);
+    if (!apps.includes(a)) apps.push(a);
+    selected = a.id; renderForm(); renderQueue(); toast("Submitted. HQ will review your documents."); return;
+  }
+  if (e.target.closest("[data-goto-hq]")) { showTab("hq"); return; }
+  const tab = e.target.closest(".tab");
+  if (tab) { showTab(tab.id === "tab-hq" ? "hq" : "apply"); return; }
+  const row = e.target.closest("[data-app]");
+  if (row) { selected = row.dataset.app; renderQueue(); return; }
+  const v = e.target.closest("[data-verify]");
+  if (v) { const a = current(); a.docs[v.dataset.verify] = { ...a.docs[v.dataset.verify], status: "verified", note: undefined }; a.history.push(`HQ verified ${v.dataset.verify}`); renderQueue(); renderForm(); return; }
+  const x = e.target.closest("[data-reject]");
+  if (x) {
+    const k = x.dataset.reject, note = $(`why-${k}`).value.trim();
+    if (!note) { toast("Say why it's rejected so the applicant can fix it"); return; }
+    const a = current(); a.docs[k] = { ...a.docs[k], status: "rejected", note }; a.history.push(`HQ rejected ${k}`); renderQueue(); renderForm(); return;
+  }
+  const ext = e.target.closest("[data-ext]");
+  if (ext) { const a = current(); a.docs[ext.dataset.ext].status = ext.dataset.val; a.history.push(`provider: ${ext.dataset.ext} ${ext.dataset.val}`); renderQueue(); return; }
+  const dec = e.target.closest("[data-decide]");
+  if (dec) {
+    const a = current(), d = dec.dataset.decide;
+    if (d === "approve") { a.status = "approved"; toast("Approved. They join tonight's matching and dispatch."); }
+    else { a.status = "needs_info"; toast("Sent back to the applicant with HQ's notes"); }
+    a.history.push(`HQ: ${label(a.status)}`); renderQueue(); renderForm();
+  }
+});
+
+document.addEventListener("input", (e) => {
+  const a = draftFor(party), t = e.target;
+  if (t.dataset.field) a.fields[t.dataset.field] = t.value;
+  else if (t.dataset.exp) a.docs[t.dataset.exp].expiresOn = t.value;
+  else return;
+  const problems = validate(a);
+  $("problems").innerHTML = problems.map((p) => `<li>${esc(p)}</li>`).join("");
+  const btn = $("submit"); if (btn) btn.disabled = problems.length > 0;
+});
+
+document.addEventListener("change", (e) => {
+  const a = draftFor(party), t = e.target;
+  if (t.dataset.multi) { const k = t.dataset.multi; a.fields[k] = [...document.querySelectorAll(`[data-multi="${k}"]:checked`)].map((x) => x.value); renderForm(); }
+  else if (t.dataset.bool) { a.fields[t.dataset.bool] = t.checked; renderForm(); }
+  else if (t.dataset.field && t.tagName === "SELECT") { a.fields[t.dataset.field] = t.value; }
+  else if (t.dataset.upload && t.files[0]) {
+    const k = t.dataset.upload, f = t.files[0];
+    a.docs[k] = { ...a.docs[k], status: "uploaded", fileName: `${f.name} (${Math.max(1, Math.round(f.size / 1024))} KB)`, note: undefined };
+    a.history.push(`uploaded ${k}`); renderForm(); toast("File attached (kept in this browser)");
+  }
+});
+
+// ---------- HQ ----------
+function current() { return apps.find((a) => a.id === selected); }
+function showTab(which) {
+  $("tab-apply").setAttribute("aria-selected", which === "apply"); $("tab-hq").setAttribute("aria-selected", which === "hq");
+  $("view-apply").hidden = which !== "apply"; $("view-hq").hidden = which !== "hq";
+  if (which === "hq") renderQueue();
+}
+function renderQueue() {
+  $("queue-count").textContent = apps.filter((a) => a.status === "submitted").length;
+  $("queue-empty").hidden = apps.length > 0;
+  $("queue").innerHTML = apps.map((a) => {
+    const name = a.fields.legalName || a.fields.fullName;
+    return `<button class="app-row" data-app="${a.id}" aria-current="${a.id === selected}"><span><b>${esc(name)}</b><small>${esc(REQ[a.party].title)} · <span class="mono">${a.id}</span></small></span><span class="chip c-${a.status}">${label(a.status)}</span></button>`;
+  }).join("");
+  const a = current(), panel = $("review-panel");
+  if (!a) { panel.hidden = true; return; }
+  panel.hidden = false;
+  const r = REQ[a.party], open = a.status === "submitted";
+  const fieldList = r.fields.map(([k, lab]) => { const v = a.fields[k]; return v === "" || v == null ? "" : `<dt>${esc(lab)}</dt><dd>${esc(Array.isArray(v) ? v.map(label).join(", ") : v === true ? "Yes" : v === false ? "No" : v)}</dd>`; }).join("");
+  const docs = r.docs.map(([k, lab, , req, expires, kind]) => {
+    const d = a.docs[k];
+    let act = "";
+    if (kind === "external") act = open ? `<button class="btn" data-ext="${k}" data-val="verified">Provider: passed</button><button class="btn danger" data-ext="${k}" data-val="rejected">Provider: failed</button>` : "";
+    else if (open && d.status !== "missing") act = `<button class="btn" data-verify="${k}">Verify</button><span class="reject"><input type="text" id="why-${k}" placeholder="Reason, if rejecting"><button class="btn danger" data-reject="${k}">Reject</button></span>`;
+    const extra = k === "irs_determination" ? `<p>Also look up EIN <span class="mono">${esc(a.fields.ein)}</span> in the IRS Tax Exempt Organization Search before verifying.</p>` : k === "health_permit" ? `<p>Cross-check the DPH inspection record for this address (closures or conditional passes in the last 12 months block prepared food).</p>` : "";
+    const chip = kind === "external" && d.status === "external" ? "external" : d.status;
+    return `<div class="doc"><div class="doc-head"><b>${esc(lab)}${req ? "" : " <small>(optional)</small>"}</b><span class="chip c-${chip}">${chip === "external" ? "waiting on provider" : label(d.status)}</span></div>
+      <p class="file">${esc(d.fileName || (kind === "external" ? "Outside provider" : "Not provided"))}${expires && d.expiresOn ? ` · expires ${d.expiresOn}` : ""}</p>${extra}<div class="doc-actions">${act}</div></div>`;
+  }).join("");
+  const b = blockers(a);
+  panel.innerHTML = `
+    <div class="row"><h2>${esc(a.fields.legalName || a.fields.fullName)}</h2><span class="chip c-${a.status}">${label(a.status)}</span></div>
+    <dl class="kv">${fieldList}</dl>
+    <div><h3>Documents to check</h3><div class="docs">${docs}</div></div>
+    ${a.status === "approved" ? `<div><h3>What happens now</h3>${cycle(a.party)}</div>` : `<ul class="problems">${b.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>`}
+    ${open ? `<div class="row"><span class="empty">${b.length ? "Approve unlocks once every required document is verified." : "Every required document is verified."}</span>
+      <span style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-decide="needs_info" ${a.history.some((h) => h.startsWith("HQ rejected")) ? "" : "disabled"}>Send back for fixes</button><button class="btn primary" data-decide="approve" ${b.length ? "disabled" : ""}>Approve</button></span></div>` : ""}
+    <div><h3>History</h3><ol class="history">${a.history.map((h) => `<li>${esc(h)}</li>`).join("")}</ol></div>`;
+}
+function cycle(p) {
+  const steps = {
+    restaurant: [["Evening", "Forecast of tonight's surplus"], ["At close", "Log leftover food"], ["Pickup", "Staff scan the driver's code"], ["After", "Donation record, SB 1383 log, deduction total"]],
+    food_program: [["Day before", "See expected donations nearby"], ["Tonight", "Batches matched to what you accept"], ["Delivery", "Give the driver your 4-digit PIN"], ["After", "Sign off student volunteer hours"]],
+    driver: [["Go online", "Set tonight's hours and equipment"], ["Offer", "Upfront pay, accept or decline"], ["Trip", "Show code at pickup, enter PIN at drop-off"], ["After", "Earnings for the night"]],
+    volunteer: [["Go online", "Set tonight's hours"], ["Offer", "Estimated service hours"], ["Trip", "Show code at pickup, enter PIN at drop-off"], ["After", "Hours signed by each food program"]],
+    carrier: [["Daily", "Refrigerated and large loads offered"], ["Dispatch", "Manifests per vehicle"], ["Handoff", "Codes and PINs per batch"], ["After", "Temperature and delivery records"]],
+  }[p];
+  return `<div class="cycle">${steps.map(([h, t]) => `<div><b>${h}</b>${t}</div>`).join("")}</div>`;
+}
+
+renderParties(); renderForm(); renderQueue();
+</script>
+
+</body>
+</html>
