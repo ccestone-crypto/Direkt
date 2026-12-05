@@ -161,6 +161,7 @@ export const CATEGORY_TEMP: Record<FoodCategory, Temp> = {
   cold_prepared: "cold",
   protein: "cold",
   dairy: "cold",
+  frozen: "cold", // travels in a refrigerated vehicle, like other chilled food
   produce: "ambient",
   bakery: "ambient",
   packaged: "ambient",

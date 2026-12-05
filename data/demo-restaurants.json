@@ -1,6 +1,6 @@
 {
  "meta": {
-  "generatedAt": "2026-12-05T21:26:17.535Z",
+  "generatedAt": "2026-12-05T22:18:46.144Z",
   "sources": [
    "https://data.sf.gov/resource/g8m3-pdis.json (Registered Business Locations)",
    "https://data.sf.gov/resource/tvy3-wexg.json (Health Inspections 2023–Present)"
@@ -8,90 +8,6 @@
   "notes": "NAICS codes are self-reported and unverified (Prop M). Inspection matches are by address and name, so some are wrong. Safety uses inspections from the last 12 months."
  },
  "restaurants": [
-  {
-   "id": "1376669-12-241-1164795",
-   "name": "Cake Coquette Inc.",
-   "owner": "Cake Coquette Inc.",
-   "address": "1501 Cortland Ave",
-   "zip": "94110",
-   "neighborhood": "Bernal Heights",
-   "lat": 37.739889,
-   "lng": -122.4093825,
-   "naics": "722320",
-   "segment": "caterer",
-   "permitType": "H30R - CATERING FACILITIES",
-   "inspection": {
-    "lastDate": "2026-11-04",
-    "lastStatus": "Pass",
-    "closuresLast12mo": 0,
-    "conditionalLast12mo": 0
-   },
-   "safety": "ok",
-   "preparedFoodAllowed": true
-  },
-  {
-   "id": "1219215-04-191-1100929",
-   "name": "Breakthrough Sushi",
-   "owner": "Cradix LLC",
-   "address": "100 Pine St Ste 1250",
-   "zip": "94111",
-   "neighborhood": "Financial District/South Beach",
-   "lat": 37.792647,
-   "lng": -122.398983,
-   "naics": "722320",
-   "segment": "caterer",
-   "permitType": "H24 - RESTAURANT UNDER 1,000 SQFT",
-   "inspection": {
-    "lastDate": "2025-03-03",
-    "lastStatus": "Pass",
-    "closuresLast12mo": 0,
-    "conditionalLast12mo": 0
-   },
-   "safety": "ok",
-   "preparedFoodAllowed": true
-  },
-  {
-   "id": "1296875-02-221-0440731",
-   "name": "Tonic Beverage Catering",
-   "owner": "The Fire Society LLC",
-   "address": "2565 3rd St",
-   "zip": "94107",
-   "neighborhood": "Potrero Hill",
-   "lat": 37.756953,
-   "lng": -122.3879895,
-   "naics": "722320",
-   "segment": "caterer",
-   "permitType": "H30 - CATERING FACILITIES",
-   "inspection": {
-    "lastDate": "2024-07-02",
-    "lastStatus": "Pass",
-    "closuresLast12mo": 0,
-    "conditionalLast12mo": 0
-   },
-   "safety": "ok",
-   "preparedFoodAllowed": true
-  },
-  {
-   "id": "0164162-05-001-0164162",
-   "name": "Events Mgmt@de Young Museum",
-   "owner": "Events Management Inc",
-   "address": "50 Hagiwara Tea Garden Dr",
-   "zip": "94118",
-   "neighborhood": "Golden Gate Park",
-   "lat": 37.771686,
-   "lng": -122.4682965,
-   "naics": "722320",
-   "segment": "caterer",
-   "permitType": "H26 - RESTAURANT OVER 2,000 SQFT",
-   "inspection": {
-    "lastDate": "2025-05-16",
-    "lastStatus": "Pass",
-    "closuresLast12mo": 0,
-    "conditionalLast12mo": 0
-   },
-   "safety": "ok",
-   "preparedFoodAllowed": true
-  },
   {
    "id": "1408556-01-261-1177518",
    "name": "Homey Kitchen",
@@ -295,6 +211,132 @@
    "permitType": "H25 - RESTAURANT 1,000 - 2,000 SQFT",
    "inspection": {
     "lastDate": "2025-05-13",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "1373619-10-241-1162570",
+   "name": "Sammy\"s On 2nd",
+   "owner": "Hanna 84 Inc",
+   "address": "84 2nd Street St",
+   "zip": "94105",
+   "neighborhood": "Financial District/South Beach",
+   "lat": 37.788111,
+   "lng": -122.4003015,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H07R - RETAIL MKTS W/FOOD PREP (UNDER 5001)",
+   "inspection": {
+    "lastDate": "2026-12-02",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 1
+   },
+   "safety": "caution",
+   "preparedFoodAllowed": false
+  },
+  {
+   "id": "0173398-01-001-0173398",
+   "name": "New Delhi Restaurant",
+   "owner": "New Delhi Restaurant Inc",
+   "address": "160 Ellis St",
+   "zip": "94102",
+   "neighborhood": "Tenderloin",
+   "lat": 37.785465,
+   "lng": -122.4090135,
+   "naics": "722511",
+   "segment": "full_service",
+   "permitType": "H26R - RESTAURANT OVER 2,000 SQFT",
+   "inspection": {
+    "lastDate": "2026-10-26",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 1,
+    "conditionalLast12mo": 0
+   },
+   "safety": "blocked",
+   "preparedFoodAllowed": false
+  },
+  {
+   "id": "1376669-12-241-1164795",
+   "name": "Cake Coquette Inc.",
+   "owner": "Cake Coquette Inc.",
+   "address": "1501 Cortland Ave",
+   "zip": "94110",
+   "neighborhood": "Bernal Heights",
+   "lat": 37.739889,
+   "lng": -122.4093825,
+   "naics": "722320",
+   "segment": "caterer",
+   "permitType": "H30R - CATERING FACILITIES",
+   "inspection": {
+    "lastDate": "2026-11-04",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "1219215-04-191-1100929",
+   "name": "Breakthrough Sushi",
+   "owner": "Cradix LLC",
+   "address": "100 Pine St Ste 1250",
+   "zip": "94111",
+   "neighborhood": "Financial District/South Beach",
+   "lat": 37.792647,
+   "lng": -122.398983,
+   "naics": "722320",
+   "segment": "caterer",
+   "permitType": "H24 - RESTAURANT UNDER 1,000 SQFT",
+   "inspection": {
+    "lastDate": "2025-03-03",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "1296875-02-221-0440731",
+   "name": "Tonic Beverage Catering",
+   "owner": "The Fire Society LLC",
+   "address": "2565 3rd St",
+   "zip": "94107",
+   "neighborhood": "Potrero Hill",
+   "lat": 37.756953,
+   "lng": -122.3879895,
+   "naics": "722320",
+   "segment": "caterer",
+   "permitType": "H30 - CATERING FACILITIES",
+   "inspection": {
+    "lastDate": "2024-07-02",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "0164162-05-001-0164162",
+   "name": "Events Mgmt@de Young Museum",
+   "owner": "Events Management Inc",
+   "address": "50 Hagiwara Tea Garden Dr",
+   "zip": "94118",
+   "neighborhood": "Golden Gate Park",
+   "lat": 37.771686,
+   "lng": -122.4682965,
+   "naics": "722320",
+   "segment": "caterer",
+   "permitType": "H26 - RESTAURANT OVER 2,000 SQFT",
+   "inspection": {
+    "lastDate": "2025-05-16",
     "lastStatus": "Pass",
     "closuresLast12mo": 0,
     "conditionalLast12mo": 0
@@ -765,27 +807,6 @@
    "preparedFoodAllowed": true
   },
   {
-   "id": "0173398-01-001-0173398",
-   "name": "New Delhi Restaurant",
-   "owner": "New Delhi Restaurant Inc",
-   "address": "160 Ellis St",
-   "zip": "94102",
-   "neighborhood": "Tenderloin",
-   "lat": 37.785465,
-   "lng": -122.4090135,
-   "naics": "722511",
-   "segment": "full_service",
-   "permitType": "H26R - RESTAURANT OVER 2,000 SQFT",
-   "inspection": {
-    "lastDate": "2026-10-26",
-    "lastStatus": "Pass",
-    "closuresLast12mo": 1,
-    "conditionalLast12mo": 0
-   },
-   "safety": "blocked",
-   "preparedFoodAllowed": false
-  },
-  {
    "id": "0444589-02-001-0444589",
    "name": "Indian Oven",
    "owner": "J Malhi (Sf) Corporation",
@@ -804,27 +825,6 @@
     "conditionalLast12mo": 0
    },
    "safety": "blocked",
-   "preparedFoodAllowed": false
-  },
-  {
-   "id": "1373619-10-241-1162570",
-   "name": "Sammy\"s On 2nd",
-   "owner": "Hanna 84 Inc",
-   "address": "84 2nd Street St",
-   "zip": "94105",
-   "neighborhood": "Financial District/South Beach",
-   "lat": 37.788111,
-   "lng": -122.4003015,
-   "naics": "722511",
-   "segment": "full_service",
-   "permitType": "H07R - RETAIL MKTS W/FOOD PREP (UNDER 5001)",
-   "inspection": {
-    "lastDate": "2026-12-02",
-    "lastStatus": "Pass",
-    "closuresLast12mo": 0,
-    "conditionalLast12mo": 1
-   },
-   "safety": "caution",
    "preparedFoodAllowed": false
   },
   {
@@ -847,6 +847,132 @@
    },
    "safety": "caution",
    "preparedFoodAllowed": false
+  },
+  {
+   "id": "0024669-15-001-0024669",
+   "name": "Safeway Inc #909",
+   "owner": "Safeway Inc",
+   "address": "730 Taraval St",
+   "zip": "94116",
+   "neighborhood": "West of Twin Peaks",
+   "lat": 37.743363,
+   "lng": -122.474304,
+   "naics": "445110",
+   "segment": "grocery",
+   "permitType": "H81R - SUPERMARKETS W/4+ FOOD PREP",
+   "inspection": {
+    "lastDate": "2026-09-08",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "0024669-14-001-0024669",
+   "name": "Safeway Inc #785",
+   "owner": "Safeway Inc",
+   "address": "850 La Playa St",
+   "zip": "94121",
+   "neighborhood": "Outer Richmond",
+   "lat": 37.772313967,
+   "lng": -122.509944603,
+   "naics": "445110",
+   "segment": "grocery",
+   "permitType": "H81 - SUPERMARKETS W/4+ FOOD PREP",
+   "inspection": {
+    "lastDate": "2025-06-16",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "0472719-02-001-0472719",
+   "name": "Arguello Super Deli & Cafe",
+   "owner": "Arguello Market Corp",
+   "address": "782 Arguello Blvd",
+   "zip": "94118",
+   "neighborhood": "Lone Mountain/USF",
+   "lat": 37.775655,
+   "lng": -122.458131,
+   "naics": "445110",
+   "segment": "grocery",
+   "permitType": "H83R - SUPERMARKETS GREATER THAN 20,000 SQFT W/1 FOOD PREP",
+   "inspection": {
+    "lastDate": "2026-10-06",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "0433763-01-001-0433763",
+   "name": "Restaurant Depot",
+   "owner": "Restaurant Depot LLC",
+   "address": "2045 Evans Ave",
+   "zip": "94124",
+   "neighborhood": "Bayview Hunters Point",
+   "lat": 37.747773,
+   "lng": -122.3970435,
+   "naics": "424410",
+   "segment": "food_wholesaler",
+   "permitType": "H21R - WHOLESALE FOOD MARKETS",
+   "inspection": {
+    "lastDate": "2026-07-09",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "1189103-05-181-1012330",
+   "name": "Berti Produce San Francisco",
+   "owner": "Grubmarket Inc",
+   "address": "1946 Jerrold Ave",
+   "zip": "94124",
+   "neighborhood": "Bayview Hunters Point",
+   "lat": 37.742067,
+   "lng": -122.394852,
+   "naics": "424410",
+   "segment": "food_wholesaler",
+   "permitType": "H15 - WHOLESALE FOOD MARKETS",
+   "inspection": {
+    "lastDate": "2025-07-24",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
+  },
+  {
+   "id": "1407316-01-261-1177870",
+   "name": "Olivier's Butchery",
+   "owner": "Ediza Industries Inc",
+   "address": "1192 Illinois St",
+   "zip": "94107",
+   "neighborhood": "Potrero Hill",
+   "lat": 37.756557,
+   "lng": -122.3873325,
+   "naics": "445240",
+   "segment": "specialty_market",
+   "permitType": "H03R - RETAIL MKTS W/O PREP (UNDER 5001)",
+   "inspection": {
+    "lastDate": "2026-07-15",
+    "lastStatus": "Pass",
+    "closuresLast12mo": 0,
+    "conditionalLast12mo": 0
+   },
+   "safety": "ok",
+   "preparedFoodAllowed": true
   }
  ]
 }

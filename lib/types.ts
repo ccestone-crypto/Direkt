@@ -8,6 +8,7 @@ export type FoodCategory =
   | "cold_prepared"
   | "protein"
   | "dairy"
+  | "frozen"
   | "produce"
   | "bakery"
   | "packaged";
@@ -27,13 +28,25 @@ export const CATEGORIES: Record<FoodCategory, CategoryInfo> = {
   cold_prepared: { label: "Cold prepared", tempControlled: true, prepared: true, dot: "#7A4FA3" },
   protein: { label: "Raw protein", tempControlled: true, prepared: false, dot: "#A8324F" },
   dairy: { label: "Dairy", tempControlled: true, prepared: false, dot: "#2C6DB3" },
+  frozen: { label: "Frozen", tempControlled: true, prepared: false, dot: "#5BA4C4" },
   produce: { label: "Produce", tempControlled: false, prepared: false, dot: "#3E8A4F" },
   bakery: { label: "Bakery", tempControlled: false, prepared: false, dot: "#C98E12" },
   packaged: { label: "Packaged", tempControlled: false, prepared: false, dot: "#6B7378" },
 };
 
+/** Which kind of donor sells the item: restaurant menus and grocery shelves list different items. */
+export type Channel = "restaurant" | "grocery";
+
+/** Donor segments from the DataSF business registry (scripts/fetch-restaurants.ts). */
+export const GROCERY_SEGMENTS = ["grocery", "specialty_market", "food_wholesaler"];
+
+export function channelOf(segment: string): Channel {
+  return GROCERY_SEGMENTS.includes(segment) ? "grocery" : "restaurant";
+}
+
 export interface MenuItem {
   sku: string;
+  channel: Channel;
   name: string;
   category: FoodCategory;
   unit: string;
@@ -50,9 +63,9 @@ export interface SurplusItem {
   quantity: number;
   unit: string;
   pounds: number;
-  /** FMV per unit (menu price). */
+  /** FMV per unit (the menu or shelf price). */
   unitFmv: number;
-  /** Basis per unit (plate cost). Ignored when the entry uses the safe harbor. */
+  /** Basis per unit (plate cost or wholesale cost). Ignored when the entry uses the safe harbor. */
   unitBasis: number;
 }
 
@@ -68,6 +81,7 @@ export interface SurplusEntry {
 
 export type SafetyStatus = "ok" | "caution" | "blocked" | "unknown";
 
+/** A donor location: a restaurant, caterer, grocery store or wholesaler from DataSF. */
 export interface Restaurant {
   id: string;
   name: string;
@@ -96,14 +110,27 @@ export type DayKey = "sun" | "mon" | "tue" | "wed" | "thu" | "fri" | "sat";
 export interface Receiver {
   id: string;
   name: string;
-  type: "meal_program" | "shelter" | "food_bank" | "pantry";
+  /**
+   * "carrier" is a food rescue service such as ExtraFood: it collects at the donor and places
+   * the food with its own partner agencies, so Direkt hands the batch over instead of routing it.
+   */
+  type: "meal_program" | "shelter" | "food_bank" | "pantry" | "carrier";
   address: string;
   lat: number;
   lng: number;
   accepts: FoodCategory[];
   coldStorage: boolean;
+  freezer: boolean;
   /** Has its own van and can collect. */
   ownVan: boolean;
+  /** Won't take batches smaller than this. */
+  minLbs?: number;
+  /** Collects for free at or above this weight (e.g. the food bank over 300 lb). Needs ownVan. */
+  freePickupMinLbs?: number;
+  /** Carriers: what the service charges per pickup. */
+  handoffFee?: number;
+  /** Carriers: how long after booking a driver can be at the donor. */
+  handoffLeadMinutes?: number;
   /** Receiving windows in SF local time, "HH:MM". */
   hours: Partial<Record<DayKey, [string, string][]>>;
   capacityLbsTonight: number;

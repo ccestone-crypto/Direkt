@@ -1,10 +1,16 @@
-/** Seed data for the demo: real SF restaurants (DataSF) plus a synthetic group, POS menu and tax profile. */
+/**
+ * Seed data for the demo: real SF restaurants, grocers and wholesalers (DataSF),
+ * grouped into two synthetic donor accounts, plus a stand-in POS item list.
+ */
 import restaurantsFile from "@/data/demo-restaurants.json";
 import groupFile from "@/data/group.json";
+import groceryGroupFile from "@/data/grocery-group.json";
 import menuFile from "@/data/menu.json";
+import receiversFile from "@/data/receivers.json";
 import type { EntityType, Carryforward } from "@/lib/deduction";
-import type { MenuItem, Restaurant } from "@/lib/types";
+import { channelOf, type Channel, type MenuItem, type Receiver, type Restaurant } from "@/lib/types";
 
+/** A donor account: one taxpayer with one or more locations. */
 export interface Group {
   name: string;
   entityType: EntityType;
@@ -17,10 +23,26 @@ export interface Group {
   locationIds: string[];
 }
 
-export const group = groupFile as unknown as Group;
-export const menu = menuFile.items as MenuItem[];
+export interface Account extends Group {
+  id: string;
+  channel: Channel;
+  locations: Restaurant[];
+}
 
 const all = restaurantsFile.restaurants as Restaurant[];
-export const locations: Restaurant[] = group.locationIds
-  .map((id) => all.find((r) => r.id === id))
-  .filter((r): r is Restaurant => Boolean(r));
+
+function account(id: string, file: unknown): Account {
+  const g = file as Group;
+  const locations = g.locationIds
+    .map((lid) => all.find((r) => r.id === lid))
+    .filter((r): r is Restaurant => Boolean(r));
+  return { ...g, id, channel: channelOf(locations[0]?.segment ?? ""), locations };
+}
+
+export const accounts: Account[] = [account("bay-table", groupFile), account("bay-grocers", groceryGroupFile)];
+
+/** The restaurant group, kept for code written before there were two accounts. */
+export const group = accounts[0];
+export const locations: Restaurant[] = accounts.flatMap((a) => a.locations);
+export const menu = menuFile.items as MenuItem[];
+export const receivers = receiversFile.receivers as Receiver[];

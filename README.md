@@ -1,17 +1,19 @@
 # Direkt
 
-**Surplus food routing for San Francisco restaurants, with deductions a CPA can sign off on.**
+**Surplus food routing for San Francisco restaurants and grocers, with deductions a CPA can sign off on.**
 
-A restaurant manager logs tonight's surplus. Direkt then:
+A restaurant manager logs tonight's surplus, or a grocery store logs its morning pull. Direkt then:
 
 1. calculates the enhanced tax deduction for every item
-2. decides where each batch should go: a meal program, a shelter, the food bank, or compost
+2. decides where each batch should go: a meal program, a shelter, the food bank, a food rescue
+   service such as ExtraFood, or compost
 3. plans the pickup route and shows it on a map
 4. produces a donation record ready for an accountant
 
 Pickup apps like MealConnect, Goodr and Replate move food. Direkt makes the deduction
 defensible and decides where each batch should go, including saying "not worth the trip"
-when a pickup would cost more than it's worth.
+when a pickup would cost more than it's worth. It works with existing services rather than
+replacing them: a batch can be handed to ExtraFood, which places it with its own partner agencies.
 
 > Figures are estimates, not tax advice. See [Tax rules](#tax-rules) for what's settled and what isn't.
 
@@ -59,7 +61,8 @@ npm run typecheck
 Demos from the command line:
 
 ```sh
-npm run matching:demo    # seed scenario: 5 batches donated, 2 croissants composted
+npm run matching:demo    # restaurant scenario: 5 batches donated, 2 croissants composted
+node scripts/demo-matching.ts grocery --why   # grocery scenario: produce to the food bank, free pickup
 npm run plan -- --records records.json [--drivers drivers.json] [--offline]
                          # routes from real records → out/plan.json, manifest.csv, dispatch.json
 npm run plan -- --records records.json --traffic google   # live traffic (GOOGLE_MAPS_API_KEY or TOMTOM_API_KEY)
@@ -76,6 +79,9 @@ On `/restaurant`:
 2. Turn on the **25% safe harbor** to see the deduction drop to half the menu price.
 3. Switch to **New Delhi Restaurant**. It had an inspection closure in the last 12 months,
    so its prepared food is held back and earns no deduction, while produce and bakery still go out.
+4. Switch to **Safeway Inc #909** under the grocery account. The item list changes to grocery
+   products (including frozen), the pickup time defaults to a 10 am morning pull, and the
+   totals use the grocery account's tax profile.
 
 Then open `/record` for the donation records and year-end packet, and `/cfo` for the annual projection.
 
@@ -101,10 +107,11 @@ deduction = min( basis + ½ × (FMV − basis),  2 × basis )      never more th
 
 Each logged entry is split into one batch per food category. For each batch and receiver:
 
-**Hard filters.** The receiver takes the category, has cold storage for chilled food, has
-room tonight, and can receive the food before it spoils (3 hours for hot food, 24 for cold
-prepared food and raw protein, 48 for produce and bread). Long-lasting food may wait for a
-receiver to open, such as produce held for the food bank on Monday morning.
+**Hard filters.** The receiver takes the category, has cold storage for chilled food and a
+freezer for frozen food, has room, meets its minimum batch weight if it sets one, and can
+receive the food before it spoils (3 hours for hot food, 24 for cold prepared food and raw
+protein, 48 for produce and bread, 30 days for frozen food that stays frozen). Long-lasting
+food may wait for a receiver to open, such as produce held for the food bank on Monday morning.
 
 **Score, in dollars.**
 
@@ -113,6 +120,17 @@ score = deduction × marginal rate − (trip fee + miles × cost per mile) + nee
 ```
 
 Distances are straight-line × 1.3 for matching. The router refines them with real road times.
+
+**How the food gets there.** Each match has a hand-off type:
+
+| Hand-off | When | Trip cost |
+|---|---|---|
+| `deliver` | A driver takes it from the donor; `lib/routing.ts` plans the trip | Trip fee + miles × cost per mile |
+| `receiver_pickup` | The receiver collects with its own van, for batches at or over its free-pickup weight (the food bank: 300 lb) | $0 |
+| `carrier` | A food rescue service such as ExtraFood collects and places the food with its own partner agencies | The carrier's fee |
+
+Carrier hand-offs don't go to the router. `carrierHandoffs()` lists them as booking requests,
+one per batch.
 
 **Compost fallback.** If no receiver passes, or the best score isn't above zero, the batch is
 composted on site with the reason, for example: *"Not worth the trip. The best option is
@@ -256,12 +274,14 @@ dispatch, orders, forecasting, volunteers and the Step 7 records. Setup, entitie
 
 | File | Source | Real or synthetic |
 |---|---|---|
-| `sf-restaurants.json` | DataSF Registered Business Locations (`g8m3-pdis`) joined to Health Inspections 2023–present (`tvy3-wexg`) | Real: 3,601 open SF restaurants, caterers and food service contractors |
-| `demo-restaurants.json` | 40 of the above, with a few flagged by inspections | Real |
-| `group.json` | A 12-location restaurant group with tax profile and year-to-date donations | Synthetic |
-| `menu.json` | Menu prices and costs, standing in for POS data | Synthetic |
-| `receivers.json` | 13 SF meal programs, shelters and the food bank | Real names and addresses; hours, capacity and rules are demo values |
+| `sf-restaurants.json` | DataSF Registered Business Locations (`g8m3-pdis`) joined to Health Inspections 2023–present (`tvy3-wexg`) | Real: 4,273 open SF restaurants, caterers, contract food service, grocery stores, specialty markets and grocery wholesalers |
+| `demo-restaurants.json` | 46 of the above, with a few flagged by inspections | Real |
+| `group.json` | A 12-location restaurant group with tax profile and year-to-date donations | Synthetic account; real locations |
+| `grocery-group.json` | Two Safeways, a large market, two Bayview wholesalers and a butcher | Synthetic account; real locations |
+| `menu.json` | Restaurant menu items and grocery products with prices and costs, standing in for POS data | Synthetic |
+| `receivers.json` | 13 SF meal programs, shelters and the food bank, plus ExtraFood as a carrier | Real names and addresses; hours, capacity, fees and rules are demo values |
 | `scenario-tonight.json` | Saturday close at Homey Kitchen, for the matching demo | Synthetic |
+| `scenario-grocery.json` | Monday morning pull at Safeway #909 | Synthetic |
 | `history.json` | Three months of donations for the demo group, used by `/record` and `/cfo` | Synthetic; fictional receivers; every page is stamped "demo" |
 | `receiver-candidates.json` | SF charitable feeding operations from DPH permits | Real locations; hours and rules unverified |
 | `tests/fixtures/routing-input.json` | Routing test input | Synthetic, tests only |
@@ -270,7 +290,12 @@ Notes on the DataSF data:
 
 - Use `data.sf.gov`. The old `data.sfgov.org` domain stopped working after Nov. 20, 2026.
 - Since Prop M, the business registry's NAICS column is `self_reported_naics_code`. Codes are
-  self-reported and unverified, so expect some misclassified entries.
+  self-reported and unverified, so expect some misclassified entries (coffee shops listed as
+  grocers, for example). The demo's grocers are also checked against their health permit type:
+  supermarket permits first, the likely SB 1383 Tier 1 stores, and wholesale food market
+  permits for wholesalers.
+- Grocery codes included: 445110 and 445100 (grocery stores), 445230 and 445240 (produce and
+  meat markets), 424410 and 424490 (grocery wholesalers). Liquor and convenience stores are left out.
 - The current inspection dataset has Pass, Conditional Pass and Closure statuses but no
   violation details. Restaurants are matched to inspections by address and name, and about
   900 have no match.
@@ -284,7 +309,11 @@ before going live.
 
 - Matching scores each batch as its own trip. The router combines batches going the same
   way, but matching doesn't credit that yet.
-- Capacity is tracked per receiver for one night, not per delivery day.
+- Capacity is tracked per receiver for one day, not per delivery day.
+- Carrier hand-offs are booking requests to send, not live bookings. ExtraFood's fee, hours
+  and lead time are demo values; real carrier rules (service areas, free tiers) need each
+  carrier's input.
+- Past-date (best-by) food isn't checked yet. Some receivers refuse it and some states restrict it.
 - Logged entries live in the browser's localStorage. There's no backend, auth or POS integration yet.
 
 ## Roadmap

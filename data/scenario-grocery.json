@@ -1,0 +1,20 @@
+{
+ "_note": "Seed scenario for grocery matching: Monday morning pull at Safeway #909, 730 Taraval St (a real DataSF location; items, costs and quantities are synthetic). Expected: produce goes to the SF-Marin Food Bank, which collects for free because the batch is over 300 lb; frozen food goes only to receivers with a freezer.",
+ "entry": {
+  "id": "scn-grocery-mon",
+  "locationId": "0024669-15-001-0024669",
+  "readyAt": "2026-12-07T18:00:00.000Z",
+  "safeHarbor": false,
+  "createdAt": "2026-12-07T17:30:00.000Z",
+  "items": [
+   { "id": "g1", "sku": "GR-PD-02", "name": "Bananas", "category": "produce", "quantity": 6, "unit": "case (40 lb)", "pounds": 240, "unitFmv": 27.6, "unitBasis": 16.8 },
+   { "id": "g2", "sku": "GR-PD-03", "name": "Apples", "category": "produce", "quantity": 3, "unit": "case (40 lb)", "pounds": 120, "unitFmv": 55.6, "unitBasis": 33 },
+   { "id": "g3", "sku": "GR-PD-01", "name": "Bagged salads", "category": "produce", "quantity": 4, "unit": "case (12)", "pounds": 24, "unitFmv": 47.88, "unitBasis": 26.4 },
+   { "id": "g4", "sku": "GR-FZ-01", "name": "Frozen dinners", "category": "frozen", "quantity": 8, "unit": "case (12)", "pounds": 96, "unitFmv": 71.88, "unitBasis": 40.8 },
+   { "id": "g5", "sku": "GR-DA-01", "name": "Milk, gallons", "category": "dairy", "quantity": 3, "unit": "case (4 gal)", "pounds": 103.2, "unitFmv": 23.96, "unitBasis": 15.2 },
+   { "id": "g6", "sku": "GR-BK-01", "name": "Sliced bread", "category": "bakery", "quantity": 30, "unit": "loaf", "pounds": 45, "unitFmv": 4.49, "unitBasis": 1.7 },
+   { "id": "g7", "sku": "GR-PK-01", "name": "Canned beans", "category": "packaged", "quantity": 5, "unit": "case (24)", "pounds": 120, "unitFmv": 35.76, "unitBasis": 18.5 },
+   { "id": "g8", "sku": "GR-HP-01", "name": "Rotisserie chickens", "category": "hot_prepared", "quantity": 10, "unit": "each", "pounds": 21, "unitFmv": 8.99, "unitBasis": 3.6 }
+  ]
+ }
+}
