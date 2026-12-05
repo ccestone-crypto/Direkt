@@ -11,7 +11,7 @@
 // drivers.json = Driver[] (lib/drivers.ts): people who are online tonight.
 //
 // Writes out/plan.json, out/routes.geojson, out/manifest.csv, out/carrier-packets.txt
-// and out/offers.json (with --drivers). There is no built-in sample data.
+// out/dispatch.json (for the dispatch map) and out/offers.json (with --drivers). There is no built-in sample data.
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -21,6 +21,7 @@ import type { BuildInputArgs } from "../lib/adapters.ts";
 import { planRoutes, routingCoords } from "../lib/routing.ts";
 import { buildMatrix, haversineMatrix } from "../lib/osrm.ts";
 import { carrierPacketText, planToGeoJSON, routesToCSV, supplierManifest } from "../lib/manifest.ts";
+import { buildDispatchView } from "../lib/dispatch.ts";
 import { validateReceivers } from "../lib/sources/receivers.ts";
 import { dispatch, newDispatchState } from "../lib/drivers.ts";
 import type { Driver } from "../lib/drivers.ts";
@@ -79,7 +80,8 @@ if (drivers.length) {
   await writeFile(new URL("routes.geojson", out), JSON.stringify(planToGeoJSON(plan), null, 2));
   await writeFile(new URL("manifest.csv", out), routesToCSV(plan.routes));
   await writeFile(new URL("carrier-packets.txt", out), carrierPacketText(manifest));
-  console.log("Wrote out/plan.json, out/routes.geojson, out/manifest.csv, out/carrier-packets.txt");
+  await writeFile(new URL("dispatch.json", out), JSON.stringify(buildDispatchView(plan, input.sites), null, 2));
+  console.log("Wrote out/plan.json, out/routes.geojson, out/manifest.csv, out/carrier-packets.txt, out/dispatch.json");
 }
 
 /** Road matrices are cached per set of locations so re-runs don't hit OSRM again. */

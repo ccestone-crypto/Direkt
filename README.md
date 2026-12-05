@@ -30,3 +30,25 @@ npm run typecheck
 npm run plan -- --records records.json [--drivers drivers.json]
 npm run build:base44                       # → base44/dist/direkt-dispatch.js
 ```
+
+## Dispatch map
+`lib/dispatch.ts` turns a plan into the dispatch view: one pin per site, colored by kind
+(restaurant orange, receiver/meal program blue, pantry/food bank green), and one line per vehicle
+route through its stops (road geometry from OSRM; dashed when it's a straight-line estimate).
+A receiver counts as a pantry when its site has `receiverType: "pantry"`, or when its name says
+"pantry" or "food bank".
+
+`components/dispatch/DispatchMap.tsx` draws it with react-leaflet. Clicking a route or its legend
+entry highlights it, and clicking a pin lists that site's stops (ETA, vehicle, lbs, temperature, batch).
+
+```tsx
+// Next.js: Leaflet breaks under server rendering, so use the dynamic(..., { ssr: false }) wrapper
+import DispatchMap from "@/components/dispatch/DispatchMap.next";
+
+// Base44 / Vite (client-only already): import the component directly
+import DispatchMap from "./components/dispatch/DispatchMap";
+
+<DispatchMap view={buildDispatchView(plan, input.sites)} height={560} />
+```
+The host app needs `leaflet`, `react-leaflet` (v4 on React 18, v5 on React 19), `react` and `react-dom`.
+`npm run plan` also writes `out/dispatch.json`, a ready-made view for building the UI against.
