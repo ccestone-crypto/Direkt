@@ -16,7 +16,7 @@ import {
   type EntityType,
   type LineResult,
 } from "./deduction.ts";
-import { CATEGORIES, type FoodCategory, type Restaurant, type SurplusItem, type Temp } from "./types.ts";
+import { CATEGORIES, type Channel, type FoodCategory, type Restaurant, type SurplusItem, type Temp } from "./types.ts";
 import type { OrderEvent } from "./orders.ts";
 import { CATEGORY_TEMP } from "./adapters.ts";
 import { aggregate, annualOutlook, forecastRange, type AnnualOutlook, type DailyActual, type Range } from "./forecast.ts";
@@ -101,6 +101,8 @@ export interface DonorProfile {
   closelyHeld?: boolean;
   federalRate?: number; // default 21% for C corps
   californiaRate?: number; // default 8.84% (CA franchise tax); CA allows only basis, not the enhanced amount
+  /** Restaurants price food on the menu and cook it; grocers resell it. Changes the FMV and "how acquired" wording. Default restaurant. */
+  channel?: Channel;
 }
 
 // ---------- the per-donation record ----------
@@ -126,6 +128,7 @@ export const DONOR_CERTIFICATION = [
 ];
 
 export const FMV_METHOD = "Menu price charged for the same item at or near the date of contribution (POS)";
+export const FMV_METHOD_GROCERY = "Shelf price charged for the same item at or near the date of contribution (POS)";
 
 export interface RecordLine extends LineResult {
   sku: string | null;
@@ -148,6 +151,7 @@ export interface DonationRecord {
   totals: { pounds: number; fmv: number; basis: number; deduction: number; excessOverBasis: number };
   basisMethod: "actual" | "safe_harbor";
   fmvMethod: string;
+  howAcquired: string; // Form 8283 column (f)
   foodTypes: string[];
   temperatures: { pickupF: number | null; dropoffF: number | null };
   acknowledgment: { receivedBy: string; acknowledgedAt: string; statement: string[] };
@@ -195,7 +199,8 @@ export function buildDonationRecord(
       excessOverBasis: sum((l) => l.excessOverBasis),
     },
     basisMethod: d.safeHarbor ? "safe_harbor" : "actual",
-    fmvMethod: FMV_METHOD,
+    fmvMethod: ctx.donor.channel === "grocery" ? FMV_METHOD_GROCERY : FMV_METHOD,
+    howAcquired: ctx.donor.channel === "grocery" ? HOW_ACQUIRED_GROCERY : HOW_ACQUIRED,
     foodTypes: [...new Set(lines.map((l) => l.categoryLabel))],
     temperatures: { pickupF: d.pickupTempF, dropoffF: d.dropoffTempF },
     acknowledgment: { receivedBy: d.receivedBy, acknowledgedAt: d.acknowledgedAt, statement: DONEE_STATEMENT },
@@ -368,6 +373,7 @@ export function donationLinesCsv(records: DonationRecord[]): string {
 const money = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
 
 export const HOW_ACQUIRED = "Purchase (ingredients bought and prepared as inventory for sale)";
+export const HOW_ACQUIRED_GROCERY = "Purchase (bought as inventory for resale)";
 export const FMV_METHOD_8283 = "Comparable sales: the donor's own selling price for the same item (IRC §170(e)(3)(C)(v))";
 
 function describe(r: DonationRecord): string {
@@ -382,7 +388,7 @@ export function form8283Line(r: DonationRecord): [string, string | null][] {
     ["(c) Description and condition", describe(r)],
     ["(d) Date of the contribution", r.date],
     ["(e) Date acquired by donor", `${r.date} (approximate: prepared or bought for this service)`],
-    ["(f) How acquired by donor", HOW_ACQUIRED],
+    ["(f) How acquired by donor", r.howAcquired],
     ["(g) Donor's cost or adjusted basis", `${money(r.totals.basis)}${r.basisMethod === "safe_harbor" ? " (25% of FMV safe harbor, §170(e)(3)(C)(iv))" : ""}`],
     ["(h) Fair market value, reduced to the deduction", `${money(r.totals.deduction)} (FMV ${money(r.totals.fmv)}; see reduction statement)`],
     ["(i) Method used to determine FMV", FMV_METHOD_8283],
@@ -419,7 +425,7 @@ export function form8283Annual(records: DonationRecord[], taxYear: number): Form
       description: describe(r),
       date: r.date,
       dateAcquired: r.date,
-      howAcquired: HOW_ACQUIRED,
+      howAcquired: r.howAcquired,
       basis: r.totals.basis,
       fmv: r.totals.fmv,
       deduction: r.totals.deduction,

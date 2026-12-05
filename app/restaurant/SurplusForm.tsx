@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CATEGORIES, type Channel, type FoodCategory, type MenuItem, type Restaurant, type SurplusItem } from "@/lib/types";
 import { preparedFoodHold, summarizeEntry, type TaxProfile } from "@/lib/surplus";
 import { loadEntries, saveEntry } from "@/lib/store";
+import { serviceDateOf } from "@/lib/plan";
 import type { Account } from "@/lib/demo";
 
 interface Props {
@@ -86,6 +87,7 @@ export default function SurplusForm({ accounts, menu: allItems, disclaimer }: Pr
   const [custom, setCustom] = useState(blankCustom);
   const [error, setError] = useState<string | null>(null);
   const [logged, setLogged] = useState<string | null>(null);
+  const [loggedDate, setLoggedDate] = useState<string | null>(null);
   const [lastAdded, setLastAdded] = useState<string | null>(null);
   const [loggedDeductions, setLoggedDeductions] = useState(0);
   const customNameRef = useRef<HTMLInputElement>(null);
@@ -222,10 +224,11 @@ export default function SurplusForm({ accounts, menu: allItems, disclaimer }: Pr
     if (rows.length === 0) return setError("Add at least one item before logging.");
     if (!readyAt) return setError("Set the time the food will be ready for pickup.");
     const items: SurplusItem[] = rows.map(({ lbsPerUnit: _l, poundsEdited: _p, ...item }) => item);
+    const readyIso = new Date(readyAt).toISOString();
     saveEntry({
       id: newId(),
       locationId: location.id,
-      readyAt: new Date(readyAt).toISOString(),
+      readyAt: readyIso,
       safeHarbor,
       items,
       createdAt: new Date().toISOString(),
@@ -237,6 +240,7 @@ export default function SurplusForm({ accounts, menu: allItems, disclaimer }: Pr
         `Deduction ${usd.format(summary.totalDeduction)}.` +
         (summary.heldBackPounds > 0 ? ` ${lbs(summary.heldBackPounds)} of prepared food held back.` : ""),
     );
+    setLoggedDate(serviceDateOf({ readyAt: readyIso }));
     setRows([]);
   }
 
@@ -524,7 +528,12 @@ export default function SurplusForm({ accounts, menu: allItems, disclaimer }: Pr
           <button type="button" className="btn btn-primary ticket-btn" onClick={logSurplus} disabled={rows.length === 0}>
             Log surplus
           </button>
-          {logged && <p className="logged" role="status">{logged}</p>}
+          {logged && (
+            <p className="logged" role="status">
+              {logged}{" "}
+              {loggedDate && <a href={`/dispatch?date=${loggedDate}`}>See the pickup plan</a>}
+            </p>
+          )}
 
           <p className="disclaimer">{disclaimer}</p>
         </div>

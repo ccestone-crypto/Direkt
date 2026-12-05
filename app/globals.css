@@ -376,3 +376,26 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; marg
   .items tr.held th, .items tr.held td { background: none; }
   .items tr.held { background: #fbefec; }
 }
+
+/* Pickup plan (/dispatch) */
+.plan-picker { display: grid; gap: 0.25rem; max-width: 34rem; }
+.plan-picker .hint { margin: 0; }
+.map-frame {
+  background: var(--paper);
+  border: 1px solid var(--steel-deep);
+  border-radius: var(--radius-panel);
+  overflow: hidden;
+}
+.map-empty { margin: 0; padding: 3rem 1.5rem; text-align: center; color: var(--ink-soft); }
+.map-note { margin-top: 0.5rem; }
+.plan-lines li { align-items: start; }
+.plan-lines .tl-sub + .tl-sub { margin-top: 0.125rem; color: var(--ink); }
+.vehicle-chip {
+  display: inline-block;
+  width: 0.625rem; height: 0.625rem;
+  border-radius: 2px;
+  margin-right: 0.375rem;
+  vertical-align: 0.05em;
+}
+.plan-warn { color: var(--alert); }
+.ticket-lines li.held .plan-warn { color: var(--alert); }

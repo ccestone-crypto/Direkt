@@ -131,3 +131,23 @@ test("demo history respects food-safety holds and is marked synthetic", () => {
   }
   for (const r of history.receivers) assert.match(r.name, /\(demo\)$/);
 });
+
+test("grocery account: records use shelf-price and resale wording, and every donation has a known store", () => {
+  const g = read("data/grocery-group.json");
+  const gHistory: DonationHistory = read("data/history-grocery.json");
+  const gLocations = (g.locationIds as string[]).map((id) => all.find((r) => r.id === id)!);
+  const gDonor: DonorProfile = { ...donor, legalName: g.name, taxableIncome: g.taxableIncome, carryforwards: g.carryforwards, channel: "grocery" };
+  const gRecords = buildAllRecords(gHistory, { donor: gDonor, locations: gLocations });
+  assert.ok(gRecords.length > 100);
+  assert.ok(gRecords.every((r) => r.id.startsWith("GRO-")), "IDs don't collide with the restaurant group's DON- records");
+  assert.match(gRecords[0].fmvMethod, /^Shelf price/);
+  assert.equal(form8283Line(gRecords[0]).find(([k]) => k.startsWith("(f)"))![1], "Purchase (bought as inventory for resale)");
+  assert.match(one.fmvMethod, /^Menu price/);
+  // Only grocery products, and frozen-only loads travel frozen.
+  for (const r of gRecords) {
+    if (r.lines.every((l) => l.category === "frozen")) assert.ok(r.temperatures.pickupF! <= 10);
+  }
+  const p = cfoProjection(gRecords, gHistory, gDonor, gLocations);
+  assert.equal(p.locations.length, gLocations.length);
+  assert.ok(p.locations.every((l) => l.donations > 0));
+});

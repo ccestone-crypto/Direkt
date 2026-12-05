@@ -1,15 +1,19 @@
 import type { Metadata } from "next";
 import { applyEntityCap, cents, DEDUCTION_DISCLAIMER } from "@/lib/deduction";
 import { californiaCorporateDeduction, FMV_METHOD_8283, form8283Annual, form8283Requirement, sb1383Monthly } from "@/lib/records";
-import { donor, group, history, records } from "@/lib/records-data";
+import { exportFile, recordSetFor } from "@/lib/records-data";
+import AccountSwitch, { accountQuery } from "../AccountSwitch";
 import { FILING_GUIDE, SB1383_NOTES } from "@/lib/filing";
 import { lbs, monthName, usd } from "@/lib/format";
 import PrintButton from "../PrintButton";
 
 export const metadata: Metadata = { title: "Annual donation packet | Direkt" };
 
-export default async function AnnualPacket({ searchParams }: { searchParams: Promise<{ year?: string }> }) {
-  const { year: y } = await searchParams;
+export default async function AnnualPacket({ searchParams }: { searchParams: Promise<{ year?: string; account?: string }> }) {
+  const { year: y, account } = await searchParams;
+  const set = recordSetFor(account);
+  const { donor, history, records, account: group } = set;
+  const grocery = group.channel === "grocery";
   const year = Number(y) || donor.taxYear;
   const mine = records.filter((r) => r.date.startsWith(String(year)));
   const rows = form8283Annual(records, year);
@@ -26,10 +30,11 @@ export default async function AnnualPacket({ searchParams }: { searchParams: Pro
     <main className="doc-page">
       <div className="doc-actions">
         <PrintButton label="Download packet (PDF)" />
-        <a className="btn btn-outline" href={`/record/export/form-8283-support-${year}.csv`}>Form 8283 rows (CSV)</a>
-        <a className="btn btn-outline" href={`/record/export/sb1383-${year}.csv`}>SB 1383 (CSV)</a>
-        <a className="btn-link no-print" href="/record">All records</a>
+        <a className="btn btn-outline" href={`/record/export/${exportFile(set, `form-8283-support-${year}.csv`)}`}>Form 8283 rows (CSV)</a>
+        <a className="btn btn-outline" href={`/record/export/${exportFile(set, `sb1383-${year}.csv`)}`}>SB 1383 (CSV)</a>
+        <a className="btn-link no-print" href={`/record${accountQuery(set) ? `?${accountQuery(set)}` : ""}`}>All records</a>
       </div>
+      <AccountSwitch current={set} path="/record/annual" params={{ year: String(year) }} />
       {history.demo && <p className="demo-banner">DEMO PACKET, NOT REAL DONATIONS. Built from synthetic data. Do not file or rely on it.</p>}
 
       <article className="sheet">
@@ -91,8 +96,14 @@ export default async function AnnualPacket({ searchParams }: { searchParams: Pro
           </table>
         </div>
         <p className="small muted" style={{ marginTop: "0.5rem" }}>
-          (f) Purchase: ingredients bought and prepared as inventory for sale. (i) {FMV_METHOD_8283}. (e) is the approximate date the food was
-          prepared or bought, which for surplus food is the service it was made for.
+          {grocery ? (
+            <>(f) Purchase: bought as inventory for resale. (i) {FMV_METHOD_8283}. (e) is the approximate date the store received the goods.</>
+          ) : (
+            <>
+              (f) Purchase: ingredients bought and prepared as inventory for sale. (i) {FMV_METHOD_8283}. (e) is the approximate date the food was
+              prepared or bought, which for surplus food is the service it was made for.
+            </>
+          )}
         </p>
       </article>
 
@@ -132,8 +143,8 @@ export default async function AnnualPacket({ searchParams }: { searchParams: Pro
           <>
             <h2>Statement {need.required ? 2 : 3}: Form 1120, line 19</h2>
             <p className="small">
-              Kind of property contributed: food inventory (prepared food, produce, dairy, protein, bakery and packaged goods) from the
-              corporation&rsquo;s restaurants, given to organizations described in §501(c)(3). Method used to determine fair market value:
+              Kind of property contributed: food inventory ({[...new Set(mine.flatMap((r) => r.foodTypes))].join(", ").toLowerCase() || "food"}) from the
+              corporation&rsquo;s {grocery ? "grocery stores and wholesale operations" : "restaurants"}, given to organizations described in §501(c)(3). Method used to determine fair market value:
               {" "}{FMV_METHOD_8283.toLowerCase()}.
             </p>
           </>

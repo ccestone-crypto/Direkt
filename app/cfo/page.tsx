@@ -1,13 +1,16 @@
 import type { Metadata } from "next";
 import { cfoForecast, cfoProjection } from "@/lib/records";
-import { donor, group, history, locations, records } from "@/lib/records-data";
+import { exportFile, recordSetFor } from "@/lib/records-data";
+import AccountSwitch from "../record/AccountSwitch";
 import { DEDUCTION_DISCLAIMER } from "@/lib/deduction";
 import { usd } from "@/lib/format";
 import PrintButton from "../record/PrintButton";
 
 export const metadata: Metadata = { title: "CFO view | Direkt" };
 
-export default function CfoPage() {
+export default async function CfoPage({ searchParams }: { searchParams: Promise<{ account?: string }> }) {
+  const set = recordSetFor((await searchParams).account);
+  const { donor, history, locations, records, account: group } = set;
   const p = cfoProjection(records, history, donor, locations);
   const f = cfoForecast(records, history, donor, locations);
   const ty = f.taxYear;
@@ -19,6 +22,7 @@ export default function CfoPage() {
     <main className="doc-page">
       {p.demo && <p className="demo-banner">Demo data: projected from a synthetic donation history. Not a forecast for any real business.</p>}
       <h1 className="page-title">CFO view</h1>
+      <AccountSwitch current={set} path="/cfo" />
       <p className="lede">
         {group.name}: forecast from {p.period.days} days of donation history ({p.period.from} to {p.period.to}), by weekday, with
         holidays and nearby events, for the next 12 months ({f.horizon.from} to {f.horizon.to}).
@@ -116,13 +120,13 @@ export default function CfoPage() {
           Method: for each location and weekday, the chance of a donation and its usual size (recent weeks weighted more), times
           holiday and nearby-event effects learned from history (labeled starting assumptions until a holiday appears in the data).
           The range adds night-to-night variation and the uncertainty of estimating each baseline from {p.period.days} days.
-          Restaurant-nights without enough history are left out, never filled in. California&rsquo;s 10% limit uses federal taxable income as a stand-in for California net income. {DEDUCTION_DISCLAIMER}
+          {group.channel === "grocery" ? "Store-days" : "Restaurant-nights"} without enough history are left out, never filled in. California&rsquo;s 10% limit uses federal taxable income as a stand-in for California net income. {DEDUCTION_DISCLAIMER}
         </p>
       </section>
 
       <div className="doc-actions">
         <PrintButton />
-        <a className="btn btn-outline" href="/record/export/cfo-projection.csv">Download CSV</a>
+        <a className="btn btn-outline" href={`/record/export/${exportFile(set, "cfo-projection.csv")}`}>Download CSV</a>
       </div>
     </main>
   );

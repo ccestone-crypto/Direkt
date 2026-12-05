@@ -1,26 +1,31 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { records, history } from "@/lib/records-data";
+import { exportFile, recordSetFor } from "@/lib/records-data";
+import AccountSwitch, { accountQuery } from "./AccountSwitch";
 import { lbs, longDate, usd } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Donation records | Direkt" };
 
-export default function RecordsPage() {
+export default async function RecordsPage({ searchParams }: { searchParams: Promise<{ account?: string }> }) {
+  const set = recordSetFor((await searchParams).account);
+  const { records, history } = set;
+  const q = accountQuery(set);
   const years = [...new Set(records.map((r) => r.date.slice(0, 4)))].sort().reverse();
   return (
     <main className="doc-page">
       {history.demo && <p className="demo-banner">Demo data: every record here is synthetic. Do not file any of it.</p>}
       <h1 className="page-title">Donation records</h1>
       <p className="lede">One printable record per donation, plus the year-end files your CPA and the city ask for.</p>
+      <AccountSwitch current={set} path="/record" />
 
       {years.map((y) => (
         <section key={y} className="panel">
           <h2 style={{ margin: "0 0 0.5rem" }}>Tax year {y}</h2>
           <div className="doc-actions" style={{ margin: 0 }}>
-            <Link className="btn btn-primary" href={`/record/annual?year=${y}`}>Annual packet (PDF)</Link>
-            <a className="btn btn-outline" href={`/record/export/form-8283-support-${y}.csv`}>Form 8283 support (CSV)</a>
-            <a className="btn btn-outline" href={`/record/export/sb1383-${y}.csv`}>SB 1383 monthly (CSV)</a>
-            <a className="btn btn-outline" href={`/record/export/donation-lines-${y}.csv`}>All donation lines (CSV)</a>
+            <Link className="btn btn-primary" href={`/record/annual?year=${y}${q ? `&${q}` : ""}`}>Annual packet (PDF)</Link>
+            <a className="btn btn-outline" href={`/record/export/${exportFile(set, `form-8283-support-${y}.csv`)}`}>Form 8283 support (CSV)</a>
+            <a className="btn btn-outline" href={`/record/export/${exportFile(set, `sb1383-${y}.csv`)}`}>SB 1383 monthly (CSV)</a>
+            <a className="btn btn-outline" href={`/record/export/${exportFile(set, `donation-lines-${y}.csv`)}`}>All donation lines (CSV)</a>
           </div>
         </section>
       ))}

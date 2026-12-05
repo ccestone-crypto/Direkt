@@ -1,0 +1,88 @@
+{
+ "_note": "Demo fleet for the dispatch page: volunteer drivers, a refrigerated courier partner, and the vans of receivers that collect themselves. Names of receivers' vans match data/receivers.json; drivers, depots, shifts, capacities and costs are made up for the demo. Shift times are SF local on the service date (\"HH:MM\").",
+ "vehicles": [
+  {
+   "id": "veh-vol-mission",
+   "label": "Volunteer car, Mission",
+   "type": "volunteer_car",
+   "carrier": "Volunteer driver pool",
+   "start": { "label": "Mission District", "lat": 37.7599, "lng": -122.4148 },
+   "shift": { "start": "18:00", "end": "23:30" },
+   "capacityLbs": 150,
+   "canCarry": { "hot": true, "cold": true },
+   "tempCapacityLbs": { "hot": 40, "cold": 50 },
+   "costPerMile": 0.14,
+   "costPerHour": 0,
+   "fixedCost": 0
+  },
+  {
+   "id": "veh-vol-nob-hill",
+   "label": "Volunteer car, Nob Hill",
+   "type": "volunteer_car",
+   "carrier": "Volunteer driver pool",
+   "start": { "label": "Nob Hill", "lat": 37.793, "lng": -122.4161 },
+   "shift": { "start": "18:00", "end": "23:30" },
+   "capacityLbs": 150,
+   "canCarry": { "hot": true, "cold": true },
+   "tempCapacityLbs": { "hot": 40, "cold": 50 },
+   "costPerMile": 0.14,
+   "costPerHour": 0,
+   "fixedCost": 0
+  },
+  {
+   "id": "veh-vol-morning",
+   "label": "Volunteer car, Inner Richmond",
+   "type": "volunteer_car",
+   "carrier": "Volunteer driver pool",
+   "start": { "label": "Inner Richmond", "lat": 37.7799, "lng": -122.4647 },
+   "shift": { "start": "08:00", "end": "13:00" },
+   "capacityLbs": 150,
+   "canCarry": { "hot": false, "cold": true },
+   "tempCapacityLbs": { "cold": 50 },
+   "costPerMile": 0.14,
+   "costPerHour": 0,
+   "fixedCost": 0
+  },
+  {
+   "id": "veh-reefer-1",
+   "label": "Reefer van",
+   "type": "reefer_van",
+   "carrier": "Refrigerated courier partner",
+   "start": { "label": "Bayview depot", "lat": 37.7397, "lng": -122.3886 },
+   "shift": { "start": "08:00", "end": "23:59" },
+   "capacityLbs": 1500,
+   "canCarry": { "hot": true, "cold": true },
+   "costPerMile": 1.25,
+   "costPerHour": 40,
+   "fixedCost": 30
+  },
+  {
+   "id": "veh-st-anthonys-van",
+   "label": "St. Anthony's van",
+   "type": "receiver_van",
+   "carrier": "St. Anthony's (receiver pickup)",
+   "start": { "label": "St. Anthony's", "lat": 37.7822, "lng": -122.413 },
+   "shift": { "start": "09:00", "end": "22:30" },
+   "capacityLbs": 500,
+   "canCarry": { "hot": true, "cold": true },
+   "costPerMile": 0.6,
+   "costPerHour": 0,
+   "fixedCost": 0,
+   "allowedDropoffSiteIds": ["rcv-st-anthonys"]
+  },
+  {
+   "id": "veh-sfmfb-truck",
+   "label": "Food bank truck",
+   "type": "receiver_van",
+   "carrier": "SF-Marin Food Bank (free pickup, 300 lb and up)",
+   "start": { "label": "SF-Marin Food Bank", "lat": 37.7548, "lng": -122.3929 },
+   "shift": { "start": "08:00", "end": "15:00" },
+   "capacityLbs": 6000,
+   "canCarry": { "hot": false, "cold": true },
+   "costPerMile": 0,
+   "costPerHour": 0,
+   "fixedCost": 0,
+   "allowedDropoffSiteIds": ["rcv-sfmfb"]
+  }
+ ]
+}

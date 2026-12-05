@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Fragment } from "react";
 import { notFound } from "next/navigation";
 import { form8283Line, sb1383Monthly } from "@/lib/records";
-import { records } from "@/lib/records-data";
+import { allRecords as records } from "@/lib/records-data";
 import { lbs, longDate, monthName, time, usd } from "@/lib/format";
 import PrintButton from "../PrintButton";
 

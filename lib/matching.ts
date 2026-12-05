@@ -555,7 +555,8 @@ export function toRoutingJobs(result: MatchResult, pickupWindowMinutes = 60): Jo
       pickupWindow: { start: minToHHMM(pickupStart), end: minToHHMM(Math.min(pickupStart + pickupWindowMinutes, spoilMin)) },
       dropoffWindow: { start: minToHHMM(Math.max(rel(d.opens), pickupStart)), end: minToHHMM(Math.min(rel(d.closes), spoilMin)) },
       maxRideMinutes: m.batch.temp === "hot" ? 45 : undefined,
-      priority: m.batch.temp === "ambient" ? 1 : 2,
+      // Leaving a batch unrouted forfeits its deduction, so weight by value ($100 ≈ +1), as lib/adapters.ts does.
+      priority: 1 + m.batch.deduction / 100,
     });
   }
   return jobs;
