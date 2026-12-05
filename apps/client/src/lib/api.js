@@ -1,6 +1,6 @@
 // Calls a Base44 backend function. invoke() resolves to { data }; errors come back as { error }.
 import { base44 } from "@/api/base44Client";
-import { signIn } from "@/lib/auth";
+import { handleSignedOut } from "@/lib/auth";
 
 export async function call(fn, action, payload = {}) {
   let res;
@@ -43,8 +43,8 @@ export async function callSignedIn(fn, action, payload = {}) {
     return await call(fn, action, payload);
   } catch (err) {
     if (err.needsLogin) {
-      signIn();
-      throw new Error("Sign in to continue. Taking you to the login page…");
+      handleSignedOut();
+      throw new Error("This page is for Direkt members. Register your interest and we'll set up your account.");
     }
     throw err;
   }

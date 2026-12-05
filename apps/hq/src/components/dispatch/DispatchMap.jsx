@@ -15,8 +15,8 @@ var PIN_STYLES = {
 var SF_CENTER = [37.7749, -122.4194];
 var BASEMAPS = {
   light: {
-    base: "https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png",
-    labels: "https://{s}.basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}{r}.png"
+    base: "https://{s}.basemaps.cartocdn.com/rastertiles/voyager_nolabels/{z}/{x}/{y}{r}.png",
+    labels: "https://{s}.basemaps.cartocdn.com/rastertiles/voyager_only_labels/{z}/{x}/{y}{r}.png"
   },
   dark: {
     base: "https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png",
@@ -46,8 +46,20 @@ function usePrefersDark() {
   }, []);
   return dark;
 }
+function cartoKey() {
+  let key;
+  try {
+    key = import.meta.env?.VITE_CARTO_KEY;
+  } catch {
+  }
+  if (!key && typeof window !== "undefined") key = window.DIREKT_CARTO_KEY;
+  return key || void 0;
+}
+var withKey = (url, key) => key ? `${url}?key=${encodeURIComponent(key)}` : url;
 function Basemap({ dark, tileUrl, attribution }) {
-  const theme = dark ? BASEMAPS.dark : BASEMAPS.light;
+  const key = cartoKey();
+  const t = dark ? BASEMAPS.dark : BASEMAPS.light;
+  const theme = { base: withKey(t.base, key), labels: withKey(t.labels, key) };
   return <>
       <TileLayer key={`base-${dark}`} url={tileUrl ?? theme.base} attribution={attribution ?? BASEMAP_ATTRIBUTION} subdomains="abcd" maxZoom={20} />
       {!tileUrl && <Pane name="labels" style={{ zIndex: 450, pointerEvents: "none" }}>
@@ -293,6 +305,7 @@ export {
   BASEMAP_ATTRIBUTION,
   Basemap,
   MapStyles,
+  cartoKey,
   DispatchMap as default,
   usePrefersDark
 };

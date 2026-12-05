@@ -4,7 +4,13 @@ import Receiving from "@/pages/Receiving";
 import Records from "@/pages/Records";
 import { Link, useRoute } from "@/lib/router";
 import { callSignedIn, staticJson } from "@/lib/api";
-import { AuthButton } from "@/lib/auth";
+import { AuthButton, setSignedOutHandler, signIn } from "@/lib/auth";
+import Interest from "@/pages/Interest";
+
+// Public visitors who reach a members-only page go to the interest form, not a login screen.
+setSignedOutHandler(() => {
+  if (window.location.hash !== "#/interest") window.location.hash = "#/interest";
+});
 
 // Leaflet only loads on the pickup plan.
 const PickupPlan = lazy(() => import("@/pages/PickupPlan"));
@@ -235,11 +241,15 @@ export default function App() {
           <Link to="/driver">Driver</Link>
         </nav>
         <span className="spacer" />
-        <AuthButton />
+        <AuthButton signedOut={<a className="btn btn-primary" href="#/interest">Register interest</a>} />
       </header>
       {path === "/log" ? <LogSurplus /> : path === "/plan" ? (
         <Suspense fallback={<main className="page"><p className="muted">Loading map…</p></main>}><PickupPlan /></Suspense>
-      ) : path === "/records" ? <Records /> : path === "/receiving" ? <Receiving /> : path === "/restaurant" ? <Restaurant /> : path === "/program" ? <Program /> : path === "/driver" ? <Driver /> : <Home />}
+      ) : path === "/records" ? <Records /> : path === "/receiving" ? <Receiving /> : path === "/restaurant" ? <Restaurant /> : path === "/program" ? <Program /> : path === "/driver" ? <Driver /> : path === "/interest" ? <Interest /> : <Home />}
+      <footer className="site-foot">
+        <span>Direkt · San Francisco food recovery</span>
+        <button className="linkish small" onClick={signIn}>Staff sign in</button>
+      </footer>
     </>
   );
 }

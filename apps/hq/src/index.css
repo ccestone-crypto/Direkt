@@ -22,3 +22,28 @@
 .swatch { width: 12px; height: 12px; border-radius: 50%; flex: none; border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--line); }
 .map-main { position: relative; min-width: 0; }
 @media (max-width: 800px) { .map-shell { grid-template-columns: 1fr; height: auto; } .map-side { border-right: 0; border-bottom: 1px solid var(--line); } .map-main { height: 70vh; } }
+
+/* Interest registrations */
+.interest-filters { gap: 0.75rem; flex-wrap: wrap; margin: 0.5rem 0 1rem; }
+.interest-filters label { display: flex; gap: 0.4rem; align-items: center; font-weight: 600; }
+.interest-filters input[type=search] { min-width: 16rem; flex: 1; }
+.interest-table { width: 100%; border-collapse: collapse; }
+.interest-table th { text-align: left; font-size: 0.8125rem; color: var(--ink-soft); font-weight: 600; padding: 0.5rem; border-bottom: 1px solid var(--line); }
+.interest-table td { padding: 0.6rem 0.5rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+.interest-table .num { text-align: right; }
+.interest-table tr.is-open td { border-bottom-color: transparent; background: var(--surface-2); }
+.interest-table .detail-row td { background: var(--surface-2); }
+.interest-detail { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem 2rem; }
+.interest-detail h3 { font-size: 0.8125rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-soft); margin: 0 0 0.4rem; }
+.interest-detail .kv { display: grid; grid-template-columns: max-content 1fr; gap: 0.2rem 0.9rem; margin: 0; font-size: 0.9375rem; }
+.interest-detail .kv dt { color: var(--ink-soft); text-transform: capitalize; }
+.interest-detail .kv dd { margin: 0; overflow-wrap: anywhere; }
+.doc-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35rem; font-size: 0.9375rem; }
+.linkish { background: none; border: 0; padding: 0; font: inherit; font-weight: 700; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; text-align: left; }
+.mono { font-family: ui-monospace, Menlo, monospace; font-size: 0.75rem; }
+.party-chip { display: inline-block; font-size: 0.8125rem; font-weight: 600; padding: 0.1rem 0.55rem; border-radius: 999px; background: var(--surface-2); white-space: nowrap; }
+.party-chip.p-restaurant { background: #fbe9df; color: #8a3a12; }
+.party-chip.p-food_program { background: #e3ecfb; color: #1f4a94; }
+.party-chip.p-driver, .party-chip.p-volunteer { background: #e9e4fa; color: #4a3699; }
+.party-chip.p-carrier { background: #e1f1eb; color: #1d6a4a; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .party-chip { filter: brightness(0.85) saturate(1.2); } }

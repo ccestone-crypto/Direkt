@@ -8,8 +8,14 @@
 //   → { ok: true, reference, entityName, contactName, contactEmail, party }
 //
 // Abuse limits: honeypot field, file type/size caps, and one open registration per email + party.
+//
+// Staff feed for Direkt HQ (a separate Base44 app), server to server only. Needs header
+// x-direkt-feed-key matching the INTEREST_FEED_KEY secret set in both apps:
+//   POST { action: "list" }                         → { registrations: [...] } newest first, documents with 1-hour signed URLs
+//   POST { action: "setStatus", reference, status } → { ok: true }
 
 import { createClientFromRequest } from "npm:@base44/sdk";
+import { secrets } from "base44:runtime";
 
 const PARTIES = ["restaurant", "food_program", "driver", "volunteer", "carrier"];
 const MIME = new Set(["application/pdf", "image/jpeg", "image/png", "image/heic", "image/webp"]);
@@ -28,6 +34,7 @@ export default async function (req: Request): Promise<Response> {
   } catch {
     return Response.json({ error: "Body must be JSON" }, { status: 400 });
   }
+  if (body?.action === "list" || body?.action === "setStatus") return staffFeed(req, body);
   if (body?.action !== "register") return Response.json({ error: `Unknown action "${body?.action}"` }, { status: 400 });
   if (text(body.website)) return Response.json({ ok: true, reference: "INT-RECEIVED" }); // honeypot: bots fill hidden fields
 
@@ -88,5 +95,49 @@ export default async function (req: Request): Promise<Response> {
     return Response.json({ ok: true, reference, entityName, contactName, contactEmail, party });
   } catch (err) {
     return Response.json({ error: `Couldn't save your registration: ${(err as Error).message}` }, { status: 500 });
+  }
+}
+
+const STATUSES = ["new", "contacted", "onboarding", "closed"];
+
+function sameKey(a: string, b: string): boolean {
+  if (!a || !b || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+async function staffFeed(req: Request, body: any): Promise<Response> {
+  const key = secrets.get("INTEREST_FEED_KEY") ?? "";
+  if (!sameKey(req.headers.get("x-direkt-feed-key") ?? "", key)) return Response.json({ error: "Not allowed" }, { status: 403 });
+  const base44 = createClientFromRequest(req);
+  const db = base44.asServiceRole.entities.InterestRegistration;
+  try {
+    if (body.action === "setStatus") {
+      if (!STATUSES.includes(body.status)) return Response.json({ error: `status must be one of ${STATUSES.join(", ")}` }, { status: 400 });
+      const row = ((await db.filter({ reference: String(body.reference ?? "") })) as any[])[0];
+      if (!row) return Response.json({ error: "No registration with that reference" }, { status: 404 });
+      await db.update(row.id, { status: body.status });
+      return Response.json({ ok: true });
+    }
+    const rows = ((await db.list()) as any[]).sort((a, b) => String(b.submitted_at).localeCompare(String(a.submitted_at)));
+    const registrations = [];
+    for (const r of rows) {
+      const documents = [];
+      for (const d of r.documents ?? []) {
+        let url: string | undefined;
+        if (d.file_uri) {
+          url = (await base44.asServiceRole.integrations.Core.CreateFileSignedUrl({ file_uri: d.file_uri, expires_in: 3600 }).catch(() => null))?.signed_url;
+        }
+        documents.push({ key: d.key, label: d.label, fileName: d.fileName, size: d.size, expiresOn: d.expiresOn, signedBy: d.signedBy, url });
+      }
+      registrations.push({
+        reference: r.reference, party: r.party, entityName: r.entity_name, contactName: r.contact_name, contactEmail: r.contact_email,
+        contactPhone: r.contact_phone, fields: r.fields ?? {}, documents, status: r.status ?? "new", submittedAt: r.submitted_at,
+      });
+    }
+    return Response.json({ registrations });
+  } catch (err) {
+    return Response.json({ error: (err as Error).message }, { status: 500 });
   }
 }

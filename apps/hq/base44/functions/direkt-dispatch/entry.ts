@@ -21,6 +21,21 @@ export default async function (req: Request): Promise<Response> {
     return Response.json({ error: "Body must be JSON" }, { status: 400 });
   }
 
+  // HQ's interest list: read from the client app's direkt-interest function, server to server.
+  const b = body as { action?: string; reference?: string; status?: string };
+  if (b?.action === "interestList" || b?.action === "interestStatus") {
+    const url = secrets.get("INTEREST_FEED_URL");
+    const key = secrets.get("INTEREST_FEED_KEY");
+    if (!url || !key) return Response.json({ error: "Interest feed isn't configured (INTEREST_FEED_URL / INTEREST_FEED_KEY)" }, { status: 503 });
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-direkt-feed-key": key },
+      body: JSON.stringify(b.action === "interestList" ? { action: "list" } : { action: "setStatus", reference: b.reference, status: b.status }),
+    });
+    const data = await res.json().catch(() => ({ error: `Interest feed HTTP ${res.status}` }));
+    return Response.json(data, { status: res.ok ? 200 : res.status });
+  }
+
   try {
     // Secrets must be read inside the handler (they're undefined at module load).
     const result = await handle(body, {

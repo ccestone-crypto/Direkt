@@ -12,7 +12,7 @@
   --caution: #9a6a00;
   --radius-panel: 10px;
   --radius-control: 6px;
-  --font: var(--font-serif), "Times New Roman", Times, Georgia, serif;
+  --font: var(--font-archivo), "Helvetica Neue", Arial, sans-serif;
 }
 
 * { box-sizing: border-box; }

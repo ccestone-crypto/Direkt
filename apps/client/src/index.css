@@ -85,3 +85,38 @@ tr.held th, tr.held td { background: var(--alert-bg); }
 .record-lines { margin: 0.4rem 0; padding-left: 1.1rem; }
 details summary { cursor: pointer; font-weight: 600; }
 .field input, .field select { width: 100%; }
+
+/* Interest form */
+.interest .lede { max-width: 62ch; }
+.party-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0.75rem; margin: 1rem 0 1.25rem; }
+.party-card { text-align: left; display: grid; gap: 0.25rem; padding: 0.9rem 1rem; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; cursor: pointer; }
+.party-card b { font-size: 1.05rem; }
+.party-card.on { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent); }
+.eyebrow { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 700; color: var(--accent-ink, var(--accent)); }
+.interest-form { display: grid; gap: 1.25rem; }
+.interest-form h2 { margin: 0; text-transform: none; letter-spacing: 0; font-size: 1.35rem; }
+.interest-form fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 0.6rem; min-width: 0; }
+.interest-form legend { font-size: 0.8125rem; text-transform: uppercase; letter-spacing: 0.07em; font-weight: 700; color: var(--ink-soft); margin-bottom: 0.4rem; }
+.field-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 0.85rem 1rem; }
+.field-grid label, .checks-field { display: grid; gap: 0.3rem; font-weight: 600; min-width: 0; }
+.field-grid input, .field-grid select, .sign-line input { width: 100%; }
+.checks { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; font-weight: 400; }
+.checks label, .check-inline { display: flex; align-items: center; gap: 0.4rem; font-weight: 400; }
+.doc-stack { display: grid; gap: 0.6rem; }
+.doc-item { border: 1px solid var(--line); border-radius: 10px; padding: 0.75rem 0.9rem; display: grid; gap: 0.35rem; }
+.doc-item p { margin: 0; }
+.doc-top { display: flex; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; align-items: baseline; }
+.tag-req { font-size: 0.75rem; font-weight: 700; color: var(--accent-ink, var(--accent)); }
+.upload-line { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; }
+.sign-line { display: grid; gap: 0.3rem; font-size: 0.9375rem; max-width: 26rem; }
+.hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+.problems { margin: 0; padding: 0.6rem 0.9rem 0.6rem 1.6rem; border-radius: 8px; background: #fbefdc; color: #7a4508; }
+.confirm { max-width: 40rem; display: grid; gap: 0.75rem; }
+.confirm h1 { margin: 0; }
+.confirm-kv { display: grid; grid-template-columns: max-content 1fr; gap: 0.3rem 1rem; margin: 0.25rem 0; }
+.confirm-kv dt { color: var(--ink-soft); }
+.confirm-kv dd { margin: 0; overflow-wrap: anywhere; }
+.promise { font-size: 1.05rem; border-left: 3px solid var(--accent); padding-left: 0.85rem; margin: 0.25rem 0; }
+.mono { font-family: ui-monospace, Menlo, monospace; }
+.linkish { background: none; border: 0; padding: 0; font: inherit; color: var(--ink-soft); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.site-foot { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; padding: 1.5rem max(16px, env(safe-area-inset-right, 0px)) 2rem max(16px, env(safe-area-inset-left, 0px)); color: var(--ink-soft); font-size: 0.875rem; border-top: 1px solid var(--line); margin-top: 2rem; }

@@ -4,6 +4,18 @@ import { base44 } from "@/api/base44Client";
 
 const RETURN_KEY = "direkt.returnHash";
 
+// What happens when a page needs a signed-in user and the visitor isn't one. HQ keeps the
+// default (Base44 login); the public client app sends visitors to its interest form instead.
+let signedOutHandler = null;
+export function setSignedOutHandler(fn) {
+  signedOutHandler = fn;
+}
+/** Called by callSignedIn() for signed-out visitors. */
+export function handleSignedOut() {
+  if (signedOutHandler) signedOutHandler();
+  else signIn();
+}
+
 /**
  * Send the visitor to Base44's login. The return address carries no #/page: Base44 hands the token
  * back as ?access_token=..., which the SDK only reads from the query string, so the page is kept in
@@ -26,7 +38,8 @@ export function restoreAfterLogin() {
   } catch {}
 }
 
-export function AuthButton() {
+/** `signedOut` replaces the Sign in button (the client app shows "Register interest"). */
+export function AuthButton({ signedOut } = {}) {
   const [user, setUser] = useState(undefined); // undefined = checking, null = signed out
   useEffect(() => {
     base44.auth
@@ -42,6 +55,6 @@ export function AuthButton() {
       <button className="btn btn-outline" onClick={() => base44.auth.logout(window.location.origin + window.location.pathname)}>Sign out</button>
     </span>
   ) : (
-    <button className="btn btn-primary" onClick={signIn}>Sign in</button>
+    signedOut ?? <button className="btn btn-primary" onClick={signIn}>Sign in</button>
   );
 }

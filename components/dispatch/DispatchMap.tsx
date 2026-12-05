@@ -35,8 +35,8 @@ const SF_CENTER: [number, number] = [37.7749, -122.4194];
  */
 export const BASEMAPS = {
   light: {
-    base: "https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png",
-    labels: "https://{s}.basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}{r}.png",
+    base: "https://{s}.basemaps.cartocdn.com/rastertiles/voyager_nolabels/{z}/{x}/{y}{r}.png",
+    labels: "https://{s}.basemaps.cartocdn.com/rastertiles/voyager_only_labels/{z}/{x}/{y}{r}.png",
   },
   dark: {
     base: "https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png",
@@ -70,9 +70,27 @@ export function usePrefersDark(): boolean {
   return dark;
 }
 
+/**
+ * Optional CARTO API key (paid plans). Tiles also load without one. Set VITE_CARTO_KEY at build
+ * time in the Base44 apps, or window.DIREKT_CARTO_KEY anywhere. It's a client-side tile key, so
+ * restrict it to your domains in the CARTO dashboard.
+ */
+export function cartoKey(): string | undefined {
+  let key: string | undefined;
+  try {
+    key = (import.meta as any).env?.VITE_CARTO_KEY;
+  } catch {}
+  if (!key && typeof window !== "undefined") key = (window as any).DIREKT_CARTO_KEY;
+  return key || undefined;
+}
+
+const withKey = (url: string, key?: string) => (key ? `${url}?key=${encodeURIComponent(key)}` : url);
+
 /** Base tiles + a labels layer above the route lines. Use inside <MapContainer>. */
 export function Basemap({ dark, tileUrl, attribution }: { dark: boolean; tileUrl?: string; attribution?: string }) {
-  const theme = dark ? BASEMAPS.dark : BASEMAPS.light;
+  const key = cartoKey();
+  const t = dark ? BASEMAPS.dark : BASEMAPS.light;
+  const theme = { base: withKey(t.base, key), labels: withKey(t.labels, key) };
   return (
     <>
       <TileLayer key={`base-${dark}`} url={tileUrl ?? theme.base} attribution={attribution ?? BASEMAP_ATTRIBUTION} subdomains="abcd" maxZoom={20} />
