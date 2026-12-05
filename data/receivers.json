@@ -1,5 +1,5 @@
 {
- "_note": "Receivers are real SF meal programs, shelters and the food bank at their public addresses (coordinates approximate). Rules for each one (what they accept, cold storage, receiving hours, capacity tonight, need and reliability) are made up for the demo, modeled on the SF Environment food recovery list and the SF-Marin Food Bank's published rules. Confirm with each organization before going live. IDs match tests/fixtures/routing-input.json.",
+ "_note": "Receivers are real SF meal programs, shelters and the food bank at their public addresses (coordinates approximate). Rules for each one (what they accept, cold storage, receiving hours, capacity tonight, need and reliability) are made up for the demo, modeled on the SF Environment food recovery list and the SF-Marin Food Bank's published rules. Confirm with each organization before going live. IDs match the routing test fixture (tests/fixtures/routing-input.json).",
  "receivers": [
   {
    "id": "rcv-st-anthonys", "name": "St. Anthony's Dining Room", "type": "meal_program",
