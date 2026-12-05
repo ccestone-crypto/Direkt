@@ -3,7 +3,7 @@
 | App | Folder | Who uses it | Visibility | Pages |
 |---|---|---|---|---|
 | **Direkt HQ** | `apps/hq` | Direkt staff; a client's CFO by invitation | private (invited users only) | Overview, CFO forecast, Master map |
-| **Direkt** | `apps/client` | Restaurants (supply), food programs (demand), drivers (transport) | public (anyone can sign in) | Restaurant, Food program, Driver |
+| **Direkt** | `apps/client` | Donors (restaurants and grocers), receivers (food programs, the food bank, carriers), drivers | public (anyone can sign in) | Log surplus, Pickup plan, Records, Receiving, Restaurant, Food program, Driver |
 
 Each folder is a complete Base44 project (Vite + React frontend, backend functions, entities). Each one is
 its own Base44 app with its own address, so in the demo HQ and the client app sit on separate domains,
@@ -22,7 +22,7 @@ To create them again elsewhere, `base44 link --create --workspace <id>` takes th
 ## What each app does
 
 **Direkt HQ**
-- **CFO forecast** (`#/cfo`): next 12 months of deductions for the group, with a p10–p90 range per location,
+- **CFO forecast** (`#/cfo`), for the restaurant group or the grocery account: next 12 months of deductions for the group, with a p10–p90 range per location,
   and the tax year against the 15% limit, with federal and California savings. It runs the `cfoForecast`
   action live in the `direkt-dispatch` function; if that can't run, it shows the snapshot built with the app
   and says so. PDF (print) and CSV download.
@@ -30,6 +30,18 @@ To create them again elsewhere, `base44 link --create --workspace <id>` takes th
   locations, all receivers, receiver candidates and tonight's routes, with toggles for each layer and a search box.
 
 **Direkt (client)**
+- **Log surplus** (`#/log`): restaurants and grocers log what's left and see the deduction per item, the
+  food-safety hold and room under the 15% limit. Saved per signed-in user by the `direkt-donor` function
+  (entity `SurplusLog`, no browser access); in a local preview it falls back to the browser and says so.
+- **Pickup plan** (`#/plan`): Step 6 for one day: matching, routes on the demo fleet, and the dispatch map.
+- **Records** (`#/records`): donation records for either demo account, with Form 8283, SB 1383 and
+  line-item CSVs.
+- **Receiving** (`#/receiving`): for every receiver type. Meal programs and shelters see deliveries and
+  arrival times, the food bank sees its truck's free pickups, and carriers such as ExtraFood see booking
+  requests to collect at the donor. Each shows its rules and how much capacity the day uses.
+- These screens run `lib/` in the browser through `src/lib/direkt-web.js`, which `npm run build:apps`
+  bundles from `base44/src/direkt-web.ts`. Demo receivers only see what's logged in the signed-in
+  account plus the demo days; sharing donors' entries with receivers needs a server-side view (next step).
 - **Start tonight's demo** plans a demo night and posts offers to drivers.
 - **Driver**: accept an offer, check in, show the pickup code, confirm weight and temperature, enter the delivery PIN.
 - **Restaurant**: see who's coming, enter the driver's code to release the food.
