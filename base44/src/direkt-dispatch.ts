@@ -13,6 +13,25 @@
 //   earnings     { trips, driverId }                            → earnings summary
 //   manifest     { state, supplierSiteIds? }                    → supplier manifest for accepted/offered routes
 //   dispatchView { state }                                      → pins + route lines for the dispatch map
+//   forecast       { context, locationIds, dates }              → per-restaurant surplus forecasts (p10/p50/p90)
+//   capacityPlan   { context, locationIds, dates, booked? }     → drivers/coolers/reefers to book, deduction at risk
+//   spikes         { context, locationIds, from, days? }        → upcoming holidays/events that raise surplus
+//   annualOutlook  { context, profile, locationIds, dates }     → year-end deduction vs the 15% cap
+//   prevention     { history, minLbs? }                         → weekdays to prep less
+//   volunteerLog   { trip, driver, now? }                       → hours log for a finished volunteer trip
+//   signOff        { log, receiverSiteId, signature: { image, signerName, signerTitle? }, now? } → signed log
+//   verifyLog      { log }                                      → { valid, problems }
+//   volunteerExport{ log, format: "html"|"csv" }                → { fileName, mimeType, content } for download
+//   volunteerSummary { logs, driverId }                          → total / verified / pending hours
+//   (signOff must be called only by the receiver's staff. Check the Base44 user before calling.)
+//   createOrders   { offer, now? }                              → Order[] (call once an offer is accepted)
+//   cancelOrders   { orders, offerId, reason }                  → Order[] (on decline / expiry / reroute)
+//   orderView      { orders, role: "driver"|"restaurant"|"receiver", id } → that party's view (others' codes hidden)
+//   arrive         { order, where: "pickup"|"dropoff", gps?, now? } → Order
+//   handoff        { order, code, now? }                        → { ok, order, error? } restaurant enters/scans the driver's code
+//   pickup         { trip, order, evidence: { actualLbs, tempF?, photoUrl? }, now? } → { trip, order }
+//   dropoff        { trip, order, pin, evidence: { signedBy, tempF?, photoUrl? }, now? } → { ok, trip?, order, error? }
+//   Never send stored Orders straight to a client: always go through orderView, which hides the other parties' codes.
 //
 // Donation records (Step 7). `history` = DonationHistory (lib/records.ts) from your entities,
 // `donor` = DonorProfile, `locations` = [{ id, name, address }]:
@@ -39,6 +58,27 @@ import {
 } from "../../lib/drivers.ts";
 import { supplierManifest } from "../../lib/manifest.ts";
 import { buildDispatchView } from "../../lib/dispatch.ts";
+import {
+  cancelOrders,
+  completeDropoff,
+  completePickup,
+  confirmHandoff,
+  driverView,
+  markArrived,
+  ordersFromOffer,
+  receiverView,
+  restaurantView,
+} from "../../lib/orders.ts";
+import { annualOutlook, capacityPlan, forecastRange, preventionHints, upcomingSpikes } from "../../lib/forecast.ts";
+import {
+  signOff,
+  verifyLog,
+  volunteerHoursSummary,
+  volunteerLogCsv,
+  volunteerLogFileName,
+  volunteerLogFromTrip,
+  volunteerLogHtml,
+} from "../../lib/volunteer.ts";
 import { buildAllRecords, cfoProjection, form8283Annual, form8283Csv, form8283Requirement, sb1383Csv, sb1383Monthly } from "../../lib/records.ts";
 import type { TrafficRequest } from "../../lib/routing.ts";
 
@@ -84,6 +124,60 @@ export async function handle(body: any, ctx: HandleContext = {}): Promise<unknow
       const routes = body.state.offers.filter((o: any) => o.status === "accepted" || o.status === "offered").map((o: any) => o.route);
       return buildDispatchView({ routes, unassigned: body.state.unassigned, generatedAt: new Date().toISOString(), totals: undefined } as any, body.state.sites);
     }
+    case "forecast":
+      return forecastRange(body.context, body.locationIds, body.dates);
+    case "capacityPlan":
+      return capacityPlan(forecastRange(body.context, body.locationIds, body.dates), { booked: body.booked });
+    case "spikes":
+      return upcomingSpikes(body.context, body.locationIds, body.from, body.days);
+    case "annualOutlook":
+      return annualOutlook(body.profile, forecastRange(body.context, body.locationIds, body.dates));
+    case "prevention":
+      return preventionHints(body.history, body.minLbs);
+    case "volunteerLog":
+      return volunteerLogFromTrip(body.trip, body.driver, body.now);
+    case "signOff":
+      return signOff(body.log, body.receiverSiteId, body.signature, body.now);
+    case "verifyLog":
+      return verifyLog(body.log);
+    case "volunteerExport": {
+      const format = body.format === "csv" ? "csv" : "html";
+      return {
+        fileName: volunteerLogFileName(body.log, format),
+        mimeType: format === "csv" ? "text/csv" : "text/html",
+        content: format === "csv" ? volunteerLogCsv(body.log) : volunteerLogHtml(body.log),
+      };
+    }
+    case "volunteerSummary":
+      return volunteerHoursSummary(body.logs, body.driverId);
+    case "createOrders":
+      return ordersFromOffer(body.offer, body.now);
+    case "cancelOrders":
+      return cancelOrders(body.orders, body.offerId, body.reason ?? "reassigned", body.now);
+    case "orderView": {
+      const view = { driver: driverView, restaurant: restaurantView, receiver: receiverView }[body.role as "driver" | "restaurant" | "receiver"];
+      if (!view) throw new Error('role must be "driver", "restaurant" or "receiver"');
+      return view(body.orders, body.id);
+    }
+    case "arrive":
+      return markArrived(body.order, body.where, body.gps, body.now);
+    case "handoff":
+      // Wrong codes come back with the updated attempt count so the app can save it.
+      try {
+        return { ok: true, order: confirmHandoff(body.order, body.code, body.now) };
+      } catch (err: any) {
+        if (!err.order) throw err;
+        return { ok: false, order: err.order, error: err.message };
+      }
+    case "pickup":
+      return completePickup(body.trip, body.order, body.evidence ?? {}, body.now);
+    case "dropoff":
+      try {
+        return { ok: true, ...completeDropoff(body.trip, body.order, String(body.pin ?? ""), body.evidence ?? {}, body.now) };
+      } catch (err: any) {
+        if (!err.order) throw err;
+        return { ok: false, order: err.order, error: err.message };
+      }
     case "donationRecords": {
       const recs = buildAllRecords(body.history, { donor: body.donor, locations: body.locations });
       return body.ids ? recs.filter((r) => body.ids.includes(r.id)) : recs;

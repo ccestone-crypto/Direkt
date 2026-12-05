@@ -100,3 +100,61 @@ Restaurants, receivers, batches and matches come from the other tracks' entities
 Call `manifest` with the restaurant group's site ids to get each pickup with its
 carrier/driver and ETA, plus one packet per carrier (CSV text + routes). Unrouted
 batches come with a reason (e.g. receiver closes before the food can arrive).
+
+## 5. Three-party handoff (restaurant → driver → food program)
+
+Works like a delivery app. When a driver accepts an offer, call `createOrders` and store
+each Order. Every batch gets:
+- an **order number** (`DK-7K3P`) that all three parties see,
+- a **pickup code**, shown only in the driver's app (text + QR). The restaurant enters or
+  scans it to release the food,
+- a **delivery PIN**, shown only to the food program. Staff read it to the driver, who
+  enters it to finish delivery.
+
+Always read orders through `orderView` with the caller's role. It hides the other
+parties' codes. Five wrong codes lock an order until support unlocks it.
+
+**Entity Order**: order_number, offer_id, trip_id, batch_id, driver_id, status,
+pickup_site_id, dropoff_site_id, data (JSON: the full Order). Keep `data` server-side only.
+
+**Restaurant tablet prompt**
+> Build a tablet screen **Direkt Pickups** for restaurant staff. List today's Orders for this
+> restaurant (call `orderView` role "restaurant"): order number in large type, driver/vehicle
+> label, volunteer or paid badge, ETA, lbs and temperature badge, and the `next` text. When a
+> driver arrives, staff tap the order and either type the driver's 6-character code or scan
+> their QR with the camera. Then call `handoff`. Show `error` (with tries left) in red when
+> `ok` is false. Handed-off orders move to a "Done tonight" list.
+
+**Driver app additions** (on the Active trip screen from section 3)
+> Per stop: "I'm here" (call `arrive` with the phone's GPS). At pickups, show the order number
+> and a full-screen pickup code + QR (`pickupQr`) for staff. After the restaurant confirms,
+> show the weight/temperature form (`pickup`). At drop-offs, show a 4-digit PIN pad plus the
+> receiving staff name, then call `dropoff`.
+
+**Food program screen prompt**
+> Build **Direkt Incoming** for food-program staff. List incoming Orders (`orderView` role
+> "receiver"): donor restaurant, order number, ETA, lbs, temperature badge, and a large
+> 4-digit delivery PIN to read to the driver. Delivered orders move to "Received today".
+
+## 6. Volunteer hours (students)
+
+Volunteer drivers (`kind: "volunteer"` on Driver) get unpaid offers with estimated hours.
+When a volunteer's trip completes, call `volunteerLog` and store the log.
+
+**Entity VolunteerLog**: driver_id, shift_date, status, total_hours, signed_hours, data (JSON).
+
+- **Food program sign-off**: a "Sign off hours" button on the Incoming screen opens a signature
+  pad. Upload the drawn signature as PNG and call `signOff` with the image (data URL or
+  stored https link), signer name and title. Only that program's staff may sign; check the
+  Base44 user before calling.
+- **Student download**: "Download log" calls `volunteerExport` (format "html" to print or
+  save as PDF, or "csv") and saves `content` as `fileName`. `volunteerSummary` totals
+  verified vs pending hours across shifts; `verifyLog` detects edits made after signing.
+
+## 7. Forecasts (demand side)
+
+`forecast`, `capacityPlan`, `spikes`, `annualOutlook` and `prevention` take a `context`:
+`{ history: DailyActual[], locations, events? }`. Build `history` from logged surplus
+(`dailyActualsFromEntries` in lib/forecast.ts). Events (games, conventions, festivals)
+come from venue/organizer schedules with a `source`. Restaurants without history get
+`insufficient_history` instead of a guessed number.

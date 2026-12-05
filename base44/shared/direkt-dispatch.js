@@ -1,3 +1,105 @@
+// lib/types.ts
+var CATEGORIES = {
+  hot_prepared: { label: "Hot prepared", tempControlled: true, prepared: true, dot: "#C2412D" },
+  cold_prepared: { label: "Cold prepared", tempControlled: true, prepared: true, dot: "#7A4FA3" },
+  protein: { label: "Raw protein", tempControlled: true, prepared: false, dot: "#A8324F" },
+  dairy: { label: "Dairy", tempControlled: true, prepared: false, dot: "#2C6DB3" },
+  produce: { label: "Produce", tempControlled: false, prepared: false, dot: "#3E8A4F" },
+  bakery: { label: "Bakery", tempControlled: false, prepared: false, dot: "#C98E12" },
+  packaged: { label: "Packaged", tempControlled: false, prepared: false, dot: "#6B7378" }
+};
+
+// lib/deduction.ts
+var ENHANCED_CAP_RATE = 0.15;
+var SAFE_HARBOR_BASIS_RATE = 0.25;
+var CARRYFORWARD_YEARS = 5;
+var CORPORATE_FLOOR_RATE = 0.01;
+var CORPORATE_FLOOR_FIRST_YEAR = 2026;
+var DEDUCTION_DISCLAIMER = "Estimate only, not tax advice. Starting in 2026, the One Big Beautiful Bill Act (P.L. 119-21) added a 1% of taxable income floor on corporate charitable deductions and a 0.5% of AGI floor for individuals who itemize. How these floors apply to enhanced food-inventory deductions under \xA7170(e)(3) is still being clarified, so these figures leave the floors out. Confirm with a CPA before filing.";
+var cents = (n) => Math.round(n * 100) / 100;
+function assertAmount(name, n) {
+  if (!Number.isFinite(n) || n < 0) {
+    throw new RangeError(`${name} must be a non-negative number, got ${n}`);
+  }
+}
+function safeHarborBasis(fmv) {
+  assertAmount("fmv", fmv);
+  return fmv * SAFE_HARBOR_BASIS_RATE;
+}
+function itemDeduction(basis, fmv) {
+  assertAmount("basis", basis);
+  assertAmount("fmv", fmv);
+  if (fmv <= basis) return fmv;
+  return Math.min(basis + 0.5 * (fmv - basis), 2 * basis);
+}
+function lineDeduction(item, opts = {}) {
+  assertAmount("quantity", item.quantity);
+  const safeHarbor = opts.safeHarbor ?? false;
+  if (!safeHarbor && item.unitBasis === void 0) {
+    throw new Error(`"${item.name}" has no unit cost. Enter one or use the 25% safe harbor.`);
+  }
+  const unitBasis = safeHarbor ? safeHarborBasis(item.unitFmv) : item.unitBasis;
+  const unitDeduction = itemDeduction(unitBasis, item.unitFmv);
+  const deduction = cents(unitDeduction * item.quantity);
+  const cogsAdjustment = cents(unitBasis * item.quantity);
+  return {
+    name: item.name,
+    quantity: item.quantity,
+    unitBasis: cents(unitBasis),
+    unitFmv: cents(item.unitFmv),
+    unitDeduction: cents(unitDeduction),
+    deduction,
+    cogsAdjustment,
+    excessOverBasis: cents(deduction - cogsAdjustment),
+    basisMethod: safeHarbor ? "safe_harbor" : "actual"
+  };
+}
+function applyEntityCap(total, taxableIncome, opts = {}) {
+  assertAmount("total", total);
+  if (!Number.isFinite(taxableIncome)) throw new RangeError("taxableIncome must be a number");
+  const year = opts.year ?? CORPORATE_FLOOR_FIRST_YEAR;
+  const income = Math.max(0, taxableIncome);
+  let floorReduction = 0;
+  let current = total;
+  if (opts.estimateCorporateFloor && (opts.entityType ?? "c_corp") === "c_corp" && year >= CORPORATE_FLOOR_FIRST_YEAR) {
+    floorReduction = Math.min(current, income * CORPORATE_FLOOR_RATE);
+    current -= floorReduction;
+  }
+  const limit = income * ENHANCED_CAP_RATE;
+  const prior = [...opts.carryforwards ?? []].filter((c) => c.amount > 0 && c.year < year).sort((a, b) => a.year - b.year);
+  const expired = prior.filter((c) => year - c.year > CARRYFORWARD_YEARS);
+  const live = prior.filter((c) => year - c.year <= CARRYFORWARD_YEARS);
+  const allowedFromCurrent = Math.min(current, limit);
+  let room = limit - allowedFromCurrent;
+  let allowedFromCarryforward = 0;
+  const remaining = [];
+  for (const c of live) {
+    const used = Math.min(c.amount, room);
+    room -= used;
+    allowedFromCarryforward += used;
+    if (c.amount - used > 0) remaining.push({ year: c.year, amount: cents(c.amount - used) });
+  }
+  const carryforward = cents(current - allowedFromCurrent);
+  if (carryforward > 0) remaining.push({ year, amount: carryforward });
+  return {
+    limit: cents(limit),
+    allowed: cents(allowedFromCurrent + allowedFromCarryforward),
+    allowedFromCurrent: cents(allowedFromCurrent),
+    allowedFromCarryforward: cents(allowedFromCarryforward),
+    carryforward,
+    carryforwards: remaining,
+    expired: expired.map((c) => ({ year: c.year, amount: cents(c.amount) })),
+    floorReduction: cents(floorReduction)
+  };
+}
+function estimatedTaxSavings(deduction, marginalRate) {
+  assertAmount("deduction", deduction);
+  if (!(marginalRate >= 0 && marginalRate <= 1)) {
+    throw new RangeError(`marginalRate must be between 0 and 1, got ${marginalRate}`);
+  }
+  return cents(deduction * marginalRate);
+}
+
 // lib/contracts.ts
 var WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 
@@ -102,8 +204,8 @@ function range(a, b) {
 var MAX_SLICES = 12;
 async function fetchTrafficSlices(coords, o) {
   if (!o.apiKey) throw new Error(`No API key for ${o.provider} traffic`);
-  const step = Math.max(15, o.stepMin ?? 60);
-  const count = Math.min(MAX_SLICES, Math.floor(Math.max(0, o.toMin - o.fromMin) / step) + 1);
+  const step2 = Math.max(15, o.stepMin ?? 60);
+  const count = Math.min(MAX_SLICES, Math.floor(Math.max(0, o.toMin - o.fromMin) / step2) + 1);
   const tz = o.timeZone ?? "America/Los_Angeles";
   const now2 = o.now ?? /* @__PURE__ */ new Date();
   const doFetch = o.fetch ?? fetch;
@@ -112,7 +214,7 @@ async function fetchTrafficSlices(coords, o) {
   let lastAt = "";
   let last;
   for (let k = 0; k < count; k++) {
-    const at = localToDate(o.serviceDate, o.fromMin + k * step, tz);
+    const at = localToDate(o.serviceDate, o.fromMin + k * step2, tz);
     const depart = at.getTime() <= now2.getTime() + 6e4 ? "now" : at.toISOString();
     if (!(depart === "now" && lastAt === "now" && last)) {
       last = o.provider === "google" ? await googleMatrix(coords, depart, o.apiKey, doFetch) : await tomtomMatrix(coords, depart, o.apiKey, doFetch);
@@ -121,7 +223,7 @@ async function fetchTrafficSlices(coords, o) {
     minutes.push(last.minutes);
     miles ??= last.miles;
   }
-  return { provider: o.provider, startMin: o.fromMin, stepMin: step, minutes, fetchedAt: now2.toISOString(), miles };
+  return { provider: o.provider, startMin: o.fromMin, stepMin: step2, minutes, fetchedAt: now2.toISOString(), miles };
 }
 function withTraffic(base, t) {
   const n = base.coords.length;
@@ -258,8 +360,8 @@ async function planRoutes(input, options = {}) {
 function trafficSpan(model, stepMin = 60) {
   const fromMin = Math.min(...model.shiftStart);
   const toMin = Math.max(fromMin, Math.min(Math.max(...model.shiftEnd), Math.max(...model.nodes.map((n) => n.close).filter(Number.isFinite))));
-  const step = Math.max(stepMin, Math.ceil((toMin - fromMin) / 11 / 15) * 15);
-  return { fromMin, toMin, stepMin: step };
+  const step2 = Math.max(stepMin, Math.ceil((toMin - fromMin) / 11 / 15) * 15);
+  return { fromMin, toMin, stepMin: step2 };
 }
 function parseTime(s) {
   const m = /^(\d{1,2}):(\d{2})$/.exec(s.trim());
@@ -805,7 +907,8 @@ function buildRoutingInput(args) {
       continue;
     }
     if (!inSanFrancisco(r.lat, r.lng)) {
-      issues.push({ kind: "restaurant", id: r.id, message: "Outside San Francisco service area" });
+      const sfo = r.zip === "94128" || /airport/i.test(r.address);
+      issues.push({ kind: "restaurant", id: r.id, message: sfo ? "At SFO (San Mateo County), outside the SF service area" : "Outside San Francisco service area" });
       continue;
     }
     restaurants.set(r.id, r);
@@ -881,7 +984,9 @@ function buildRoutingInput(args) {
       cuFt: b.cuFt,
       pickupWindow: { start: b.readyAt, end: b.availableUntil },
       dropoffWindow: { start: hhmm(window.open), end: hhmm(window.close) },
-      maxRideMinutes: b.maxRideMinutes
+      maxRideMinutes: b.maxRideMinutes,
+      // Leaving a batch unrouted forfeits its deduction, so weight by value ($100 ≈ +1).
+      priority: b.deductionUsd != null ? 1 + b.deductionUsd / 100 : void 0
     });
   }
   const used = new Set(jobs.flatMap((j) => [j.pickupSiteId, j.dropoffSiteId]));
@@ -904,6 +1009,7 @@ function hhmm(min) {
 
 // lib/drivers.ts
 var DEFAULT_HOT_BAG_LBS = 40;
+var VOLUNTEER_ROUTING_COST_PER_MILE = 0.1;
 var DEFAULT_COOLER_LBS = 50;
 function driverCanCarry(d) {
   return {
@@ -917,7 +1023,7 @@ function driverToVehicle(d, rates, reliabilityWeight = 0.5) {
     id: d.id,
     label: `${d.name} \xB7 ${d.vehicle.description}`,
     type: "gig_car",
-    carrier: "Direkt drivers",
+    carrier: d.kind === "volunteer" ? "Direkt volunteers" : "Direkt drivers",
     start: d.home,
     shift: d.availability,
     capacityLbs: d.vehicle.maxLbs,
@@ -929,9 +1035,10 @@ function driverToVehicle(d, rates, reliabilityWeight = 0.5) {
       cold: d.equipment.refrigerated ? void 0 : d.equipment.cooler ? d.equipment.coolerLbs ?? DEFAULT_COOLER_LBS : 0
     },
     maxStops: rates.maxStopsPerOffer,
-    costPerMile: rates.perMile,
-    costPerHour: rates.perMinute * 60,
-    fixedCost: rates.basePerTrip + reliabilityNudge
+    // Volunteers cost nothing to dispatch; a small per-mile weight still keeps their routes short.
+    costPerMile: d.kind === "volunteer" ? VOLUNTEER_ROUTING_COST_PER_MILE : rates.perMile,
+    costPerHour: d.kind === "volunteer" ? 0 : rates.perMinute * 60,
+    fixedCost: (d.kind === "volunteer" ? 0 : rates.basePerTrip) + reliabilityNudge
   };
 }
 function quotePay(route, rates) {
@@ -981,11 +1088,13 @@ async function dispatch(state, opts = {}) {
   const { now: _n, offerTtlSeconds: _t, reliabilityWeight: _r, ...routingOpts } = opts;
   const plan = vehicles.length ? await planRoutes(input, routingOpts) : { routes: [], unassigned: jobs.map((j) => unassignedFromJob(j, "No drivers online")) };
   const driverIds = new Set(state.drivers.map((d) => d.id));
+  const volunteerIds = new Set(state.drivers.filter((d) => d.kind === "volunteer").map((d) => d.id));
   const expiresAt = new Date(Date.parse(now2) + ttl * 1e3).toISOString();
   const offers = plan.routes.map((route) => {
     const isDriver = driverIds.has(route.vehicleId);
-    const pay = isDriver ? quotePay(route, state.rates) : null;
-    const cost = pay ? pay.total : route.costUsd;
+    const isVolunteer = volunteerIds.has(route.vehicleId);
+    const pay = isDriver && !isVolunteer ? quotePay(route, state.rates) : null;
+    const cost = isVolunteer ? 0 : pay ? pay.total : route.costUsd;
     return {
       id: `offer-${route.vehicleId}-${Date.parse(now2).toString(36)}`,
       driverId: isDriver ? route.vehicleId : null,
@@ -994,6 +1103,8 @@ async function dispatch(state, opts = {}) {
       jobIds: [...new Set(route.stops.map((s) => s.jobId))],
       pay,
       supplierFee: round22(cost * (1 + state.rates.platformFeePct)),
+      volunteer: isVolunteer,
+      estHours: Math.round(route.totalMinutes / 60 * 100) / 100,
       status: "offered",
       offeredAt: now2,
       expiresAt
@@ -1037,6 +1148,7 @@ function startTrip(offer, now2 = (/* @__PURE__ */ new Date()).toISOString()) {
     status: "active",
     stops: offer.route.stops.map((s) => ({ ...s, status: "pending", flags: [] })),
     pay: offer.pay,
+    volunteer: offer.volunteer,
     startedAt: now2
   };
 }
@@ -1210,7 +1322,8 @@ function routesToCSV(routes) {
   return rows.join("\n") + "\n";
 }
 function csvCell(v) {
-  const s = String(v ?? "");
+  const raw = String(v ?? "");
+  const s = typeof v === "string" && /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
@@ -1302,107 +1415,739 @@ function boundsOf(points) {
   return [[s, w], [n, e]];
 }
 
-// lib/deduction.ts
-var ENHANCED_CAP_RATE = 0.15;
-var SAFE_HARBOR_BASIS_RATE = 0.25;
-var CARRYFORWARD_YEARS = 5;
-var CORPORATE_FLOOR_RATE = 0.01;
-var CORPORATE_FLOOR_FIRST_YEAR = 2026;
-var DEDUCTION_DISCLAIMER = "Estimate only, not tax advice. Starting in 2026, the One Big Beautiful Bill Act (P.L. 119-21) added a 1% of taxable income floor on corporate charitable deductions and a 0.5% of AGI floor for individuals who itemize. How these floors apply to enhanced food-inventory deductions under \xA7170(e)(3) is still being clarified, so these figures leave the floors out. Confirm with a CPA before filing.";
-var cents = (n) => Math.round(n * 100) / 100;
-function assertAmount(name, n) {
-  if (!Number.isFinite(n) || n < 0) {
-    throw new RangeError(`${name} must be a non-negative number, got ${n}`);
+// lib/orders.ts
+var ARRIVAL_RADIUS_MILES = 0.15;
+var MAX_CODE_ATTEMPTS = 5;
+var CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+function ordersFromOffer(offer, now2 = (/* @__PURE__ */ new Date()).toISOString()) {
+  if (offer.status !== "accepted") throw new Error("Create orders only for accepted offers");
+  const jobs = [...new Set(offer.route.stops.map((s) => s.jobId))];
+  return jobs.map((jobId) => {
+    const p = offer.route.stops.find((s) => s.jobId === jobId && s.type === "pickup");
+    const d = offer.route.stops.find((s) => s.jobId === jobId && s.type === "dropoff");
+    return {
+      id: `ord-${offer.id}-${jobId}`,
+      orderNumber: `DK-${randomCode(4)}`,
+      offerId: offer.id,
+      tripId: `trip-${offer.id}`,
+      jobId,
+      batchId: p.batchId,
+      description: p.description,
+      lbs: p.lbs,
+      temp: p.temp,
+      driverId: offer.driverId,
+      vehicleLabel: offer.route.vehicleLabel,
+      carrier: offer.route.carrier,
+      volunteer: offer.volunteer,
+      pickup: { siteId: p.siteId, name: p.siteName, address: p.address, lat: p.lat, lng: p.lng, eta: p.serviceStart, window: `${p.window.start}\u2013${p.window.end}` },
+      dropoff: { siteId: d.siteId, name: d.siteName, address: d.address, lat: d.lat, lng: d.lng, eta: d.serviceStart, window: `${d.window.start}\u2013${d.window.end}` },
+      pickupCode: randomCode(6),
+      dropoffPin: randomDigits(4),
+      status: "assigned",
+      failedAttempts: 0,
+      history: [{ at: now2, by: "system", type: "assigned", note: `${offer.route.vehicleLabel} (${offer.route.carrier})` }]
+    };
+  });
+}
+function cancelOrders(orders, offerId, reason, now2 = (/* @__PURE__ */ new Date()).toISOString()) {
+  return orders.map(
+    (o) => o.offerId === offerId && !["delivered", "cancelled"].includes(o.status) ? { ...o, status: "cancelled", history: [...o.history, { at: now2, by: "system", type: "cancelled", note: reason }] } : o
+  );
+}
+function markArrived(order, where, gps, now2 = (/* @__PURE__ */ new Date()).toISOString()) {
+  const from = where === "pickup" ? "assigned" : "picked_up";
+  const to = where === "pickup" ? "driver_arrived_pickup" : "driver_arrived_dropoff";
+  assertStatus(order, [from, to]);
+  if (order.status === to) return order;
+  const site = where === "pickup" ? order.pickup : order.dropoff;
+  if (gps) {
+    const miles = haversineMiles(gps, site);
+    if (miles > ARRIVAL_RADIUS_MILES) throw new Error(`You're ${miles.toFixed(2)} mi from ${site.name}. Get closer before checking in.`);
   }
+  return step(order, to, "driver", `arrived_${where}`, now2, gps ? `GPS ${gps.lat.toFixed(5)},${gps.lng.toFixed(5)}` : void 0);
 }
-function safeHarborBasis(fmv) {
-  assertAmount("fmv", fmv);
-  return fmv * SAFE_HARBOR_BASIS_RATE;
+function confirmHandoff(order, enteredCode, now2 = (/* @__PURE__ */ new Date()).toISOString()) {
+  assertStatus(order, ["driver_arrived_pickup", "assigned"]);
+  return checkCode(order, normalize(enteredCode) === order.pickupCode, "handed_off", "restaurant", "handoff", now2, "Pickup code doesn't match this order");
 }
-function itemDeduction(basis, fmv) {
-  assertAmount("basis", basis);
-  assertAmount("fmv", fmv);
-  if (fmv <= basis) return fmv;
-  return Math.min(basis + 0.5 * (fmv - basis), 2 * basis);
+function completePickup(trip, order, evidence, now2 = (/* @__PURE__ */ new Date()).toISOString()) {
+  if (order.status !== "handed_off") throw new Error("The restaurant hasn't confirmed the handoff yet (pickup code)");
+  const stop = trip.stops.find((s) => s.jobId === order.jobId && s.type === "pickup");
+  if (!stop || trip.id !== order.tripId) throw new Error("This order isn't on this trip");
+  const t = confirmStop(trip, stop.seq, evidence, now2);
+  const done = t.stops.find((s) => s.seq === stop.seq);
+  return { trip: t, order: step(order, "picked_up", "driver", "loaded", now2, `${evidence.actualLbs} lbs${done.flags.length ? `; ${done.flags.join("; ")}` : ""}`) };
 }
-function lineDeduction(item, opts = {}) {
-  assertAmount("quantity", item.quantity);
-  const safeHarbor = opts.safeHarbor ?? false;
-  if (!safeHarbor && item.unitBasis === void 0) {
-    throw new Error(`"${item.name}" has no unit cost. Enter one or use the 25% safe harbor.`);
-  }
-  const unitBasis = safeHarbor ? safeHarborBasis(item.unitFmv) : item.unitBasis;
-  const unitDeduction = itemDeduction(unitBasis, item.unitFmv);
-  const deduction = cents(unitDeduction * item.quantity);
-  const cogsAdjustment = cents(unitBasis * item.quantity);
-  return {
-    name: item.name,
-    quantity: item.quantity,
-    unitBasis: cents(unitBasis),
-    unitFmv: cents(item.unitFmv),
-    unitDeduction: cents(unitDeduction),
-    deduction,
-    cogsAdjustment,
-    excessOverBasis: cents(deduction - cogsAdjustment),
-    basisMethod: safeHarbor ? "safe_harbor" : "actual"
+function completeDropoff(trip, order, pin, evidence, now2 = (/* @__PURE__ */ new Date()).toISOString()) {
+  assertStatus(order, ["driver_arrived_dropoff", "picked_up"]);
+  const checked = checkCode(order, pin.trim() === order.dropoffPin, "delivered", "driver", "delivered", now2, "Delivery PIN doesn't match. Ask the food program's staff for the PIN on their screen");
+  const stop = trip.stops.find((s) => s.jobId === order.jobId && s.type === "dropoff");
+  if (!stop || trip.id !== order.tripId) throw new Error("This order isn't on this trip");
+  const t = confirmStop(trip, stop.seq, evidence, now2);
+  return { trip: t, order: checked };
+}
+function driverView(orders, driverId) {
+  return orders.filter((o) => o.driverId === driverId && o.status !== "cancelled").map((o) => ({
+    ...strip(o),
+    pickupCode: ["assigned", "driver_arrived_pickup"].includes(o.status) ? o.pickupCode : void 0,
+    pickupQr: ["assigned", "driver_arrived_pickup"].includes(o.status) ? qrPayload(o) : void 0,
+    next: nextStep(o, "driver")
+  }));
+}
+function restaurantView(orders, siteId) {
+  return orders.filter((o) => o.pickup.siteId === siteId && o.status !== "cancelled").map((o) => ({ ...strip(o), next: nextStep(o, "restaurant") }));
+}
+function receiverView(orders, siteId) {
+  return orders.filter((o) => o.dropoff.siteId === siteId && o.status !== "cancelled").map((o) => ({
+    ...strip(o),
+    dropoffPin: o.status === "delivered" ? void 0 : o.dropoffPin,
+    next: nextStep(o, "receiver")
+  }));
+}
+function qrPayload(o) {
+  return `direkt:pickup:${o.id}:${o.pickupCode}`;
+}
+function parseQr(payload) {
+  const m = /^direkt:pickup:(.+):([A-Z0-9]{6})$/.exec(payload.trim());
+  return m ? { orderId: m[1], code: m[2] } : null;
+}
+function nextStep(o, who) {
+  const steps = {
+    assigned: { driver: `Head to ${o.pickup.name} (ETA ${o.pickup.eta})`, restaurant: `Driver on the way (ETA ${o.pickup.eta}). Stage ${o.lbs} lbs`, receiver: `Scheduled. Arriving ~${o.dropoff.eta}` },
+    driver_arrived_pickup: { driver: `Show code to staff for ${o.orderNumber}`, restaurant: `Driver is here. Enter or scan their code for ${o.orderNumber}`, receiver: "Driver is at the restaurant" },
+    handed_off: { driver: "Weigh, check temperature, confirm pickup", restaurant: "Handed off. Driver loading", receiver: "Food handed off to driver" },
+    picked_up: { driver: `Drive to ${o.dropoff.name} (ETA ${o.dropoff.eta})`, restaurant: "Picked up", receiver: `On the way. Arriving ~${o.dropoff.eta}` },
+    driver_arrived_dropoff: { driver: "Ask staff for the delivery PIN", restaurant: "At the food program", receiver: `Driver is here. Give them PIN for ${o.orderNumber}` },
+    delivered: { driver: "Delivered", restaurant: "Delivered. Record updated", receiver: "Received" },
+    cancelled: { driver: "Cancelled", restaurant: "Cancelled. Being reassigned", receiver: "Cancelled. Being reassigned" },
+    locked: { driver: "Too many wrong codes. Contact support", restaurant: "Locked after wrong codes. Contact support", receiver: "Locked. Contact support" }
   };
+  return steps[o.status][who];
 }
-function applyEntityCap(total, taxableIncome, opts = {}) {
-  assertAmount("total", total);
-  if (!Number.isFinite(taxableIncome)) throw new RangeError("taxableIncome must be a number");
-  const year = opts.year ?? CORPORATE_FLOOR_FIRST_YEAR;
-  const income = Math.max(0, taxableIncome);
-  let floorReduction = 0;
-  let current = total;
-  if (opts.estimateCorporateFloor && (opts.entityType ?? "c_corp") === "c_corp" && year >= CORPORATE_FLOOR_FIRST_YEAR) {
-    floorReduction = Math.min(current, income * CORPORATE_FLOOR_RATE);
-    current -= floorReduction;
-  }
-  const limit = income * ENHANCED_CAP_RATE;
-  const prior = [...opts.carryforwards ?? []].filter((c) => c.amount > 0 && c.year < year).sort((a, b) => a.year - b.year);
-  const expired = prior.filter((c) => year - c.year > CARRYFORWARD_YEARS);
-  const live = prior.filter((c) => year - c.year <= CARRYFORWARD_YEARS);
-  const allowedFromCurrent = Math.min(current, limit);
-  let room = limit - allowedFromCurrent;
-  let allowedFromCarryforward = 0;
-  const remaining = [];
-  for (const c of live) {
-    const used = Math.min(c.amount, room);
-    room -= used;
-    allowedFromCarryforward += used;
-    if (c.amount - used > 0) remaining.push({ year: c.year, amount: cents(c.amount - used) });
-  }
-  const carryforward = cents(current - allowedFromCurrent);
-  if (carryforward > 0) remaining.push({ year, amount: carryforward });
-  return {
-    limit: cents(limit),
-    allowed: cents(allowedFromCurrent + allowedFromCarryforward),
-    allowedFromCurrent: cents(allowedFromCurrent),
-    allowedFromCarryforward: cents(allowedFromCarryforward),
-    carryforward,
-    carryforwards: remaining,
-    expired: expired.map((c) => ({ year: c.year, amount: cents(c.amount) })),
-    floorReduction: cents(floorReduction)
+function checkCode(order, ok, to, by, type, now2, msg) {
+  if (ok) return step(order, to, by, type, now2);
+  const failedAttempts = order.failedAttempts + 1;
+  const locked = failedAttempts >= MAX_CODE_ATTEMPTS;
+  const updated = {
+    ...order,
+    failedAttempts,
+    status: locked ? "locked" : order.status,
+    history: [...order.history, { at: now2, by, type: locked ? "locked" : "wrong_code" }]
   };
+  const err = new Error(locked ? "Too many wrong codes. The order is locked; contact support" : `${msg} (${MAX_CODE_ATTEMPTS - failedAttempts} tries left)`);
+  err.order = updated;
+  throw err;
 }
-function estimatedTaxSavings(deduction, marginalRate) {
-  assertAmount("deduction", deduction);
-  if (!(marginalRate >= 0 && marginalRate <= 1)) {
-    throw new RangeError(`marginalRate must be between 0 and 1, got ${marginalRate}`);
-  }
-  return cents(deduction * marginalRate);
+function step(o, status, by, type, at, note) {
+  return { ...o, status, failedAttempts: 0, history: [...o.history, { at, by, type, note }] };
+}
+function assertStatus(o, allowed) {
+  if (o.status === "locked") throw new Error("Order is locked after too many wrong codes; contact support");
+  if (o.status === "cancelled") throw new Error("Order was cancelled");
+  if (!allowed.includes(o.status)) throw new Error(`Order ${o.orderNumber} is ${o.status.replace(/_/g, " ")}`);
+}
+function strip(o) {
+  const { pickupCode: _p, dropoffPin: _d, failedAttempts: _f, ...rest } = o;
+  return rest;
+}
+function normalize(code) {
+  const qr = parseQr(code);
+  return (qr ? qr.code : code).toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+function randomCode(n) {
+  const bytes = crypto.getRandomValues(new Uint8Array(n));
+  return [...bytes].map((b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join("");
+}
+function randomDigits(n) {
+  const bytes = crypto.getRandomValues(new Uint32Array(n));
+  return [...bytes].map((b) => String(b % 10)).join("");
 }
 
-// lib/types.ts
-var CATEGORIES = {
-  hot_prepared: { label: "Hot prepared", tempControlled: true, prepared: true, dot: "#C2412D" },
-  cold_prepared: { label: "Cold prepared", tempControlled: true, prepared: true, dot: "#7A4FA3" },
-  protein: { label: "Raw protein", tempControlled: true, prepared: false, dot: "#A8324F" },
-  dairy: { label: "Dairy", tempControlled: true, prepared: false, dot: "#2C6DB3" },
-  produce: { label: "Produce", tempControlled: false, prepared: false, dot: "#3E8A4F" },
-  bakery: { label: "Bakery", tempControlled: false, prepared: false, dot: "#C98E12" },
-  packaged: { label: "Packaged", tempControlled: false, prepared: false, dot: "#6B7378" }
+// lib/calendar.ts
+var SF_VENUES = {
+  oracle_park: { name: "Oracle Park", lat: 37.7786, lng: -122.3893 },
+  chase_center: { name: "Chase Center", lat: 37.768, lng: -122.3877 },
+  moscone_center: { name: "Moscone Center", lat: 37.7842, lng: -122.4016 },
+  golden_gate_park_polo: { name: "Golden Gate Park Polo Field", lat: 37.768, lng: -122.493 },
+  civic_center_plaza: { name: "Civic Center Plaza", lat: 37.7793, lng: -122.4193 },
+  bill_graham_auditorium: { name: "Bill Graham Civic Auditorium", lat: 37.7783, lng: -122.4177 },
+  embarcadero: { name: "The Embarcadero (Ferry Building)", lat: 37.7955, lng: -122.3937 },
+  kezar_stadium: { name: "Kezar Stadium", lat: 37.7669, lng: -122.4554 }
 };
+var LUNAR_NEW_YEAR = {
+  2025: "2025-01-29",
+  2026: "2026-02-17",
+  2027: "2027-02-06",
+  2028: "2028-01-26",
+  2029: "2029-02-13",
+  2030: "2030-02-03"
+};
+function sfSpecialDays(year) {
+  const d = (m, day) => iso(year, m, day);
+  const days = [
+    { date: d(1, 1), key: "new_years_day", name: "New Year's Day" },
+    { date: nthWeekday(year, 1, 1, 3), key: "mlk_day", name: "Martin Luther King Jr. Day" },
+    { date: nthWeekday(year, 2, 0, 2), key: "super_bowl", name: "Super Bowl Sunday (second Sunday in February)" },
+    { date: d(2, 14), key: "valentines", name: "Valentine's Day" },
+    { date: nthWeekday(year, 2, 1, 3), key: "presidents_day", name: "Presidents' Day" },
+    { date: d(3, 17), key: "st_patricks", name: "St. Patrick's Day" },
+    { date: easter(year), key: "easter", name: "Easter Sunday" },
+    { date: nthWeekday(year, 5, 0, 2), key: "mothers_day", name: "Mother's Day" },
+    { date: lastWeekday(year, 5, 1), key: "memorial_day", name: "Memorial Day" },
+    { date: nthWeekday(year, 6, 0, 3), key: "fathers_day", name: "Father's Day" },
+    { date: d(6, 19), key: "juneteenth", name: "Juneteenth" },
+    { date: lastWeekday(year, 6, 0), key: "sf_pride", name: "SF Pride Parade (last Sunday in June)" },
+    { date: d(7, 4), key: "independence_day", name: "Independence Day" },
+    { date: nthWeekday(year, 9, 1, 1), key: "labor_day", name: "Labor Day" },
+    { date: nthWeekday(year, 10, 1, 2), key: "indigenous_peoples_day", name: "Indigenous Peoples' Day" },
+    { date: d(10, 31), key: "halloween", name: "Halloween" },
+    { date: d(11, 11), key: "veterans_day", name: "Veterans Day" },
+    { date: addDays(nthWeekday(year, 11, 4, 4), -1), key: "thanksgiving_eve", name: "Day before Thanksgiving" },
+    { date: nthWeekday(year, 11, 4, 4), key: "thanksgiving", name: "Thanksgiving" },
+    { date: addDays(nthWeekday(year, 11, 4, 4), 1), key: "black_friday", name: "Day after Thanksgiving" },
+    { date: d(12, 24), key: "christmas_eve", name: "Christmas Eve" },
+    { date: d(12, 25), key: "christmas", name: "Christmas Day" },
+    { date: d(12, 31), key: "new_years_eve", name: "New Year's Eve" }
+  ];
+  if (LUNAR_NEW_YEAR[year]) days.push({ date: LUNAR_NEW_YEAR[year], key: "lunar_new_year", name: "Lunar New Year" });
+  return days.sort((a, b) => a.date.localeCompare(b.date));
+}
+function specialDaysBetween(from, to) {
+  const out = [];
+  for (let y = Number(from.slice(0, 4)); y <= Number(to.slice(0, 4)); y++) {
+    for (const s of sfSpecialDays(y)) if (s.date >= from && s.date <= to) out.push(s);
+  }
+  return out;
+}
+function eventLocation(e) {
+  if (e.location) return e.location;
+  if (e.venue) return SF_VENUES[e.venue];
+  return null;
+}
+function iso(y, m, d) {
+  return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+function addDays(date, n) {
+  const t = Date.parse(`${date}T00:00:00Z`) + n * 864e5;
+  return new Date(t).toISOString().slice(0, 10);
+}
+function weekdayIndex(date) {
+  return (/* @__PURE__ */ new Date(`${date}T12:00:00Z`)).getUTCDay();
+}
+function nthWeekday(y, m, weekday, n) {
+  const first = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
+  const day = 1 + (weekday - first + 7) % 7 + (n - 1) * 7;
+  return iso(y, m, day);
+}
+function lastWeekday(y, m, weekday) {
+  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const last = new Date(Date.UTC(y, m - 1, lastDay)).getUTCDay();
+  return iso(y, m, lastDay - (last - weekday + 7) % 7);
+}
+function easter(y) {
+  const a = y % 19;
+  const b = Math.floor(y / 100);
+  const c = y % 100;
+  const d = Math.floor(b / 4);
+  const e = b % 4;
+  const f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4);
+  const k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31);
+  const day = (h + l - 7 * m + 114) % 31 + 1;
+  return iso(y, month, day);
+}
+
+// lib/forecast.ts
+var TEMPS = ["ambient", "hot", "cold"];
+var DEFAULT_PRIORS = {
+  thanksgiving_eve: 1.3,
+  thanksgiving: 0.7,
+  black_friday: 1.1,
+  christmas_eve: 1.3,
+  christmas: 0.6,
+  new_years_eve: 1.4,
+  new_years_day: 0.8,
+  valentines: 1.2,
+  mothers_day: 1.25,
+  super_bowl: 1.15,
+  lunar_new_year: 1.2,
+  sf_pride: 1.2,
+  independence_day: 1.1,
+  halloween: 1.05,
+  "event:sports": 1.3,
+  "event:convention": 1.3,
+  "event:festival": 1.25,
+  "event:concert": 1.2,
+  "event:parade": 1.15,
+  "event:other": 1.1
+};
+var PRIOR_WEIGHT = 3;
+function eventKeys(m, locationId, date) {
+  const at = m.coords.get(locationId);
+  if (!at) return [];
+  const out = [];
+  for (const e of m.ctx.events ?? []) {
+    if (e.date !== date) continue;
+    const where = eventLocation(e);
+    if (!where) continue;
+    const r = e.radiusMiles ?? 1;
+    const d = haversineMiles(at, where);
+    if (d > r) continue;
+    out.push({ key: `event:${e.type}`, name: `${e.name} (${d.toFixed(1)} mi away)`, weight: 1 - d / r * 0.5 });
+  }
+  return out;
+}
+function dayKeys(m, locationId, date) {
+  return [
+    ...(m.special.get(date) ?? []).map((s) => ({ key: s.key, name: s.name, weight: 1 })),
+    ...eventKeys(m, locationId, date)
+  ];
+}
+function buildModel2(ctx, horizonFrom, horizonTo) {
+  const byLoc = /* @__PURE__ */ new Map();
+  for (const a of ctx.history) {
+    const list = byLoc.get(a.locationId) ?? [];
+    list.push(a);
+    byLoc.set(a.locationId, list);
+  }
+  for (const list of byLoc.values()) list.sort((x, y) => x.date.localeCompare(y.date));
+  const from = ctx.history.reduce((min, a) => a.date < min ? a.date : min, horizonFrom);
+  const special = /* @__PURE__ */ new Map();
+  for (const s of specialDaysBetween(from, horizonTo)) special.set(s.date, [...special.get(s.date) ?? [], s]);
+  const coords = /* @__PURE__ */ new Map();
+  for (const l of ctx.locations) if (l.lat != null && l.lng != null) coords.set(l.id, { lat: l.lat, lng: l.lng });
+  const m = { ctx, priors: { ...DEFAULT_PRIORS, ...ctx.priors ?? {} }, byLoc, coords, special, effects: /* @__PURE__ */ new Map(), sigma: 0.35 };
+  const resid = [];
+  for (const [loc, list] of byLoc) {
+    for (const a of list) {
+      const total = sum(a.lbs);
+      const base = baselineTotal(m, loc, a.date);
+      if (base == null || base <= 0 || total <= 0) continue;
+      const keys = dayKeys(m, loc, a.date);
+      const lr = Math.log(total / base);
+      if (keys.length === 0) {
+        resid.push(lr);
+        continue;
+      }
+      for (const k of keys) {
+        const e = m.effects.get(k.key) ?? { pooled: { sumLogRatio: 0, n: 0 }, byLoc: /* @__PURE__ */ new Map() };
+        e.pooled.sumLogRatio += lr / keys.length;
+        e.pooled.n += 1;
+        const l = e.byLoc.get(loc) ?? { sumLogRatio: 0, n: 0 };
+        l.sumLogRatio += lr / keys.length;
+        l.n += 1;
+        e.byLoc.set(loc, l);
+        m.effects.set(k.key, e);
+      }
+    }
+  }
+  if (resid.length >= 5) {
+    const mean = resid.reduce((a, b) => a + b, 0) / resid.length;
+    m.sigma = Math.max(0.1, Math.sqrt(resid.reduce((a, b) => a + (b - mean) ** 2, 0) / (resid.length - 1)));
+  }
+  return m;
+}
+function effectMultiplier(m, key, loc) {
+  const priorLog = Math.log(m.priors[key] ?? 1);
+  const e = m.effects.get(key);
+  if (!e || e.pooled.n === 0) return { mult: Math.exp(priorLog), n: 0, source: "prior" };
+  const pooledLog = (priorLog * PRIOR_WEIGHT + e.pooled.sumLogRatio) / (PRIOR_WEIGHT + e.pooled.n);
+  const l = e.byLoc.get(loc);
+  const locLog = l ? (pooledLog * PRIOR_WEIGHT + l.sumLogRatio) / (PRIOR_WEIGHT + l.n) : pooledLog;
+  return { mult: Math.exp(locLog), n: e.pooled.n, source: "learned" };
+}
+function baseline(m, loc, date) {
+  const list = (m.byLoc.get(loc) ?? []).filter((a) => a.date < date && dayKeys(m, loc, a.date).length === 0);
+  if (list.length === 0) return null;
+  const wd = weekdayIndex(date);
+  const lookback = addDays(date, -7 * (m.ctx.lookbackWeeks ?? 8));
+  const same = list.filter((a) => weekdayIndex(a.date) === wd && a.date >= lookback).reverse();
+  const pool = same.length >= 2 ? same : list.filter((a) => a.date >= addDays(date, -7 * 12)).reverse();
+  if (pool.length === 0) return null;
+  const lbs = zero();
+  const usd = zero();
+  let wsum = 0;
+  pool.forEach((a, i) => {
+    const w = 0.85 ** i;
+    wsum += w;
+    for (const t of TEMPS) {
+      lbs[t] += w * a.lbs[t];
+      usd[t] += w * a.deductionUsd[t];
+    }
+  });
+  const usdPerLb = zero();
+  for (const t of TEMPS) {
+    usdPerLb[t] = lbs[t] > 0 ? usd[t] / lbs[t] : 0;
+    lbs[t] /= wsum;
+  }
+  return { lbs, usdPerLb, days: pool.length };
+}
+function baselineTotal(m, loc, date) {
+  const b = baseline(m, loc, date);
+  return b ? sum(b.lbs) : null;
+}
+var Z90 = 1.2816;
+function forecastLocation(ctx, locationId, date, model) {
+  const m = model ?? buildModel2(ctx, date, date);
+  const b = baseline(m, locationId, date);
+  const empty = { p10: 0, p50: 0, p90: 0 };
+  if (!b) {
+    return {
+      locationId,
+      date,
+      status: "insufficient_history",
+      lbs: { ambient: empty, hot: empty, cold: empty },
+      totalLbs: empty,
+      deductionUsd: empty,
+      factors: [],
+      historyDays: 0
+    };
+  }
+  const factors = dayKeys(m, locationId, date).map((k) => {
+    const e = effectMultiplier(m, k.key, locationId);
+    const mult2 = 1 + (e.mult - 1) * k.weight;
+    return { key: k.key, name: k.name, multiplier: round3(mult2), basis: e.source, observations: e.n };
+  });
+  const mult = factors.reduce((a, f) => a * f.multiplier, 1);
+  const sigma = Math.sqrt(m.sigma ** 2 + factors.filter((f) => f.basis === "prior").length * 0.2 ** 2);
+  const lo = Math.exp(-Z90 * sigma);
+  const hi = Math.exp(Z90 * sigma);
+  const lbs = {};
+  let usd50 = 0;
+  for (const t of TEMPS) {
+    const p50 = b.lbs[t] * mult;
+    lbs[t] = { p10: round12(p50 * lo), p50: round12(p50), p90: round12(p50 * hi) };
+    usd50 += p50 * b.usdPerLb[t];
+  }
+  const tot = TEMPS.reduce((a, t) => a + b.lbs[t] * mult, 0);
+  return {
+    locationId,
+    date,
+    status: "ok",
+    lbs,
+    totalLbs: { p10: round12(tot * lo), p50: round12(tot), p90: round12(tot * hi) },
+    deductionUsd: { p10: cents(usd50 * lo), p50: cents(usd50), p90: cents(usd50 * hi) },
+    factors,
+    historyDays: b.days
+  };
+}
+function forecastRange(ctx, locationIds, dates) {
+  const first = dates.reduce((a, d) => d < a ? d : a, dates[0]);
+  const last = dates.reduce((a, d) => d > a ? d : a, dates[0]);
+  const m = buildModel2(ctx, first, last);
+  return dates.flatMap((d) => locationIds.map((id) => forecastLocation(ctx, id, d, m)));
+}
+function upcomingSpikes(ctx, locationIds, from, days = 60, minMultiplier = 1.1) {
+  const to = addDays(from, days);
+  const m = buildModel2(ctx, from, to);
+  const out = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) {
+    for (const id of locationIds) {
+      const keys = dayKeys(m, id, d);
+      if (!keys.length) continue;
+      const factors = keys.map((k) => {
+        const e = effectMultiplier(m, k.key, id);
+        return { key: k.key, name: k.name, multiplier: round3(1 + (e.mult - 1) * k.weight), basis: e.source, observations: e.n };
+      });
+      const mult = factors.reduce((a, f) => a * f.multiplier, 1);
+      if (mult >= minMultiplier) out.push({ date: d, locationId: id, factors, multiplier: round3(mult) });
+    }
+  }
+  return out;
+}
+var DEFAULT_CAPACITY = { driverLoadLbs: 150, coolerLbsPerDriver: 50, hotBagLbsPerDriver: 40, reeferVanLbs: 1500, maxCoolerDrivers: 4 };
+function capacityPlan(forecasts, opts = {}) {
+  const a = opts.assumptions ?? DEFAULT_CAPACITY;
+  const byDate = /* @__PURE__ */ new Map();
+  for (const f of forecasts) if (f.status === "ok") byDate.set(f.date, [...byDate.get(f.date) ?? [], f]);
+  return [...byDate].sort(([x], [y]) => x.localeCompare(y)).map(([date, fs]) => {
+    const lbs = {};
+    for (const t of TEMPS) {
+      const p50 = fs.reduce((s, f) => s + f.lbs[t].p50, 0);
+      const up = Math.sqrt(fs.reduce((s, f) => s + (f.lbs[t].p90 - f.lbs[t].p50) ** 2, 0));
+      const down = Math.sqrt(fs.reduce((s, f) => s + (f.lbs[t].p50 - f.lbs[t].p10) ** 2, 0));
+      lbs[t] = { p10: round12(Math.max(0, p50 - down)), p50: round12(p50), p90: round12(p50 + up) };
+    }
+    const coldInCoolers = lbs.cold.p90 <= a.coolerLbsPerDriver * a.maxCoolerDrivers;
+    const coolerDrivers = coldInCoolers ? Math.ceil(lbs.cold.p90 / a.coolerLbsPerDriver) : 0;
+    const reeferVans = coldInCoolers ? 0 : Math.ceil(lbs.cold.p90 / a.reeferVanLbs);
+    const hotBagDrivers = Math.ceil(lbs.hot.p90 / a.hotBagLbsPerDriver);
+    const carLbs = lbs.ambient.p90 + lbs.hot.p90 + (coldInCoolers ? lbs.cold.p90 : 0);
+    const drivers = Math.max(coolerDrivers + hotBagDrivers, Math.ceil(carLbs / a.driverLoadLbs));
+    const expected = cents(fs.reduce((s, f) => s + f.deductionUsd.p50, 0));
+    const totalP50 = lbs.ambient.p50 + lbs.hot.p50 + lbs.cold.p50;
+    const booked = opts.booked?.[date];
+    let atRisk = 0;
+    if (booked) {
+      const capacity = booked.drivers * a.driverLoadLbs + booked.reeferVans * a.reeferVanLbs;
+      const shortfall = Math.max(0, totalP50 - capacity);
+      atRisk = totalP50 > 0 ? cents(expected * shortfall / totalP50) : 0;
+    }
+    return { date, lbs, recommend: { drivers, coolerDrivers, hotBagDrivers, reeferVans }, booked, deductionAtRiskUsd: atRisk, expectedDeductionUsd: expected };
+  });
+}
+function annualOutlook(profile, restOfYear) {
+  const ok = restOfYear.filter((f) => f.status === "ok");
+  const r = {
+    p10: cents(ok.reduce((s, f) => s + f.deductionUsd.p10, 0)),
+    p50: cents(ok.reduce((s, f) => s + f.deductionUsd.p50, 0)),
+    p90: cents(ok.reduce((s, f) => s + f.deductionUsd.p90, 0))
+  };
+  const total = cents(profile.ytdDeductions + r.p50);
+  const cap = applyEntityCap(total, profile.taxableIncome, { year: profile.taxYear, entityType: profile.entityType, carryforwards: profile.carryforwards });
+  const headroom = cents(Math.max(0, cap.limit - cap.allowed));
+  const notes = [];
+  if (cap.carryforward > 0) {
+    notes.push(`Projected donations exceed this year's 15% limit by $${cap.carryforward.toLocaleString()}. The excess carries forward up to 5 years.`);
+  } else {
+    notes.push(`About $${headroom.toLocaleString()} of room left under the 15% limit this year.`);
+  }
+  const missing = restOfYear.length - ok.length;
+  if (missing > 0) notes.push(`${missing} restaurant-nights have too little history to forecast and are left out of the projection.`);
+  return {
+    ytdDeductions: profile.ytdDeductions,
+    projectedRemaining: r,
+    projectedTotal: total,
+    cap,
+    capHeadroom: headroom,
+    projectedTaxSavings: estimatedTaxSavings(cap.allowed, profile.marginalRate),
+    notes
+  };
+}
+function preventionHints(history, minLbs = 40, minWeeks = 4) {
+  const names = ["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"];
+  const groups = /* @__PURE__ */ new Map();
+  for (const a of history) {
+    const k = `${a.locationId}|${weekdayIndex(a.date)}`;
+    groups.set(k, [...groups.get(k) ?? [], sum(a.lbs)]);
+  }
+  const out = [];
+  for (const [k, v] of groups) {
+    if (v.length < minWeeks) continue;
+    const s = [...v].sort((a, b) => a - b);
+    const med = s[Math.floor(s.length / 2)];
+    if (med < minLbs) continue;
+    const [locationId, wd] = k.split("|");
+    out.push({
+      locationId,
+      weekday: names[Number(wd)],
+      medianLbs: round12(med),
+      weeks: v.length,
+      message: `${names[Number(wd)]}: a median of ${round12(med)} lbs left over across ${v.length} weeks. Consider prepping less; food not made saves more than its donation deduction.`
+    });
+  }
+  return out.sort((a, b) => b.medianLbs - a.medianLbs);
+}
+function zero() {
+  return { ambient: 0, hot: 0, cold: 0 };
+}
+function sum(r) {
+  return r.ambient + r.hot + r.cold;
+}
+var round12 = (x) => Math.round(x * 10) / 10;
+var round3 = (x) => Math.round(x * 1e3) / 1e3;
+
+// lib/volunteer.ts
+var MAX_SIGNATURE_BYTES = 5e5;
+var MAX_SHIFT_HOURS = 12;
+function volunteerLogFromTrip(trip, driver, now2 = (/* @__PURE__ */ new Date()).toISOString(), timeZone = "America/Los_Angeles") {
+  if (!trip.volunteer || driver.kind !== "volunteer") throw new Error("Only volunteer trips earn service hours");
+  if (trip.driverId !== driver.id) throw new Error("Trip belongs to a different driver");
+  if (trip.status !== "completed") throw new Error("Finish every stop before logging hours");
+  const receiverOf = /* @__PURE__ */ new Map();
+  for (const s of trip.stops) if (s.type === "dropoff") receiverOf.set(s.jobId, { id: s.siteId, name: s.siteName, address: s.address });
+  const byReceiver = /* @__PURE__ */ new Map();
+  let cursor = Date.parse(trip.startedAt);
+  for (const s of trip.stops) {
+    const done = Date.parse(s.completedAt);
+    const rcv = receiverOf.get(s.jobId);
+    const e = byReceiver.get(rcv.id) ?? {
+      id: `${trip.id}:${rcv.id}`,
+      receiverSiteId: rcv.id,
+      receiverName: rcv.name,
+      receiverAddress: rcv.address,
+      start: new Date(cursor).toISOString(),
+      end: s.completedAt,
+      hours: 0,
+      batches: [],
+      lbsDelivered: 0
+    };
+    e.hours += Math.max(0, done - cursor) / 36e5;
+    e.end = s.completedAt;
+    if (s.type === "pickup") {
+      e.batches.push({ batchId: s.batchId, description: s.description, lbs: s.actualLbs ?? s.lbs, donorName: s.siteName });
+      e.lbsDelivered += s.actualLbs ?? s.lbs;
+    }
+    byReceiver.set(rcv.id, e);
+    cursor = Math.max(cursor, done);
+  }
+  const entries = [...byReceiver.values()].map((e) => ({ ...e, hours: round23(e.hours), lbsDelivered: round13(e.lbsDelivered) }));
+  const total = round23(entries.reduce((a, e) => a + e.hours, 0));
+  if (total > MAX_SHIFT_HOURS) throw new Error(`A ${total}-hour shift is longer than ${MAX_SHIFT_HOURS} hours; check the stop times`);
+  return {
+    id: `vlog-${trip.id}`,
+    tripId: trip.id,
+    driverId: driver.id,
+    volunteerName: driver.name,
+    school: driver.volunteer?.school,
+    studentId: driver.volunteer?.studentId,
+    shiftDate: localDate(trip.startedAt, timeZone),
+    entries,
+    signOffs: [],
+    status: "pending_signoff",
+    totalHours: total,
+    signedHours: 0,
+    createdAt: now2
+  };
+}
+async function signOff(log, receiverSiteId, sig, now2 = (/* @__PURE__ */ new Date()).toISOString()) {
+  const entries = log.entries.filter((e) => e.receiverSiteId === receiverSiteId);
+  if (!entries.length) throw new Error("This program has no hours in this log");
+  if (log.signOffs.some((s) => s.receiverSiteId === receiverSiteId)) throw new Error("Already signed by this program");
+  if (!sig.signerName?.trim()) throw new Error("Signer name is required");
+  validateSignatureImage(sig.image);
+  const hours = round23(entries.reduce((a, e) => a + e.hours, 0));
+  const so = {
+    receiverSiteId,
+    entryIds: entries.map((e) => e.id),
+    hours,
+    signerName: sig.signerName.trim(),
+    signerTitle: sig.signerTitle?.trim() || void 0,
+    signatureImage: sig.image,
+    signedAt: now2,
+    fingerprint: await fingerprint(log, entries, sig.signerName.trim(), now2)
+  };
+  const signOffs = [...log.signOffs, so];
+  const signedHours = round23(signOffs.reduce((a, s) => a + s.hours, 0));
+  const programs = new Set(log.entries.map((e) => e.receiverSiteId));
+  return {
+    ...log,
+    signOffs,
+    signedHours,
+    status: signOffs.length === programs.size ? "signed" : "partially_signed"
+  };
+}
+async function verifyLog(log) {
+  const problems = [];
+  for (const so of log.signOffs) {
+    const entries = log.entries.filter((e) => so.entryIds.includes(e.id));
+    if (entries.length !== so.entryIds.length) problems.push(`${so.receiverSiteId}: signed entries are missing`);
+    const fp = await fingerprint(log, entries, so.signerName, so.signedAt);
+    if (fp !== so.fingerprint) problems.push(`${so.receiverSiteId}: hours or details changed after ${so.signerName} signed`);
+  }
+  return { valid: problems.length === 0, problems };
+}
+function volunteerHoursSummary(logs, driverId) {
+  const mine = logs.filter((l) => l.driverId === driverId);
+  return {
+    shifts: mine.length,
+    totalHours: round23(mine.reduce((a, l) => a + l.totalHours, 0)),
+    verifiedHours: round23(mine.reduce((a, l) => a + l.signedHours, 0)),
+    pendingHours: round23(mine.reduce((a, l) => a + (l.totalHours - l.signedHours), 0)),
+    lbsDelivered: round13(mine.reduce((a, l) => a + l.entries.reduce((x, e) => x + e.lbsDelivered, 0), 0))
+  };
+}
+function volunteerLogFileName(log, ext) {
+  const name = log.volunteerName.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "") || "volunteer";
+  return `direkt-volunteer-hours-${name}-${log.shiftDate}.${ext}`;
+}
+function volunteerLogCsv(log) {
+  const rows = [["shift_date", "volunteer", "school", "student_id", "program", "program_address", "start", "end", "hours", "lbs_delivered", "batches", "status", "signed_by", "signed_at", "verification_code"]];
+  for (const e of log.entries) {
+    const so = log.signOffs.find((s) => s.entryIds.includes(e.id));
+    rows.push([
+      log.shiftDate,
+      log.volunteerName,
+      log.school ?? "",
+      log.studentId ?? "",
+      e.receiverName,
+      e.receiverAddress,
+      e.start,
+      e.end,
+      e.hours.toFixed(2),
+      String(e.lbsDelivered),
+      e.batches.map((b) => b.batchId).join(" "),
+      so ? "signed" : "pending",
+      so ? `${so.signerName}${so.signerTitle ? `, ${so.signerTitle}` : ""}` : "",
+      so?.signedAt ?? "",
+      so ? so.fingerprint.slice(0, 16) : ""
+    ]);
+  }
+  return rows.map((r) => r.map(csvCell2).join(",")).join("\n") + "\n";
+}
+function volunteerLogHtml(log) {
+  const fmtTime = (iso2) => new Date(iso2).toLocaleTimeString("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", minute: "2-digit" });
+  const pending = log.status !== "signed";
+  const blocks = log.entries.map((e) => {
+    const so = log.signOffs.find((s) => s.entryIds.includes(e.id));
+    const batches = e.batches.map((b) => `<li>${esc(b.description)} (${b.lbs} lbs from ${esc(b.donorName)}, batch ${esc(b.batchId)})</li>`).join("");
+    const sign = so ? `<div class="sig"><img src="${esc(so.signatureImage)}" alt="Signature of ${esc(so.signerName)}"><div><b>${esc(so.signerName)}</b>${so.signerTitle ? `, ${esc(so.signerTitle)}` : ""}<br>Signed ${esc(new Date(so.signedAt).toLocaleString("en-US", { timeZone: "America/Los_Angeles" }))}<br><span class="code">Verification code ${esc(so.fingerprint.slice(0, 16))}</span></div></div>` : `<div class="pending">Awaiting sign-off from ${esc(e.receiverName)}</div>`;
+    return `<section><h2>${esc(e.receiverName)}</h2><p class="addr">${esc(e.receiverAddress)}</p>
+<table><tr><th>Time</th><td>${fmtTime(e.start)} to ${fmtTime(e.end)}</td></tr><tr><th>Hours</th><td>${e.hours.toFixed(2)}</td></tr><tr><th>Food delivered</th><td>${e.lbsDelivered} lbs</td></tr></table>
+<ul>${batches}</ul>${sign}</section>`;
+  }).join("\n");
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Volunteer Hours Log</title>
+<style>
+:root{--ink:#111;--muted:#555;--line:#ddd;--warn:#9a3412;--bg:#fff}
+body{font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif;color:var(--ink);background:var(--bg);max-width:760px;margin:24px auto;padding:0 16px}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:0}.addr,.meta{color:var(--muted);margin:2px 0 8px}
+section{border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin:14px 0;break-inside:avoid}
+table{border-collapse:collapse}th{text-align:left;color:var(--muted);font-weight:500;padding:2px 16px 2px 0}td{padding:2px 0}
+.sig{display:flex;gap:14px;align-items:center;margin-top:10px;border-top:1px dashed var(--line);padding-top:10px}
+.sig img{max-height:64px;max-width:220px;border-bottom:1px solid var(--ink)}.code{font:12px ui-monospace,monospace;color:var(--muted)}
+.pending{margin-top:10px;color:var(--warn);font-weight:600}.total{font-size:16px;font-weight:600}
+.banner{background:#fff7ed;border:1px solid #fdba74;color:var(--warn);padding:8px 12px;border-radius:6px}
+@media print{.noprint{display:none}body{margin:0}}
+</style></head><body>
+<h1>Volunteer Hours Log</h1>
+<p class="meta">${esc(log.volunteerName)}${log.school ? ` \xB7 ${esc(log.school)}` : ""}${log.studentId ? ` \xB7 ID ${esc(log.studentId)}` : ""} \xB7 Shift ${esc(log.shiftDate)} \xB7 Food recovery driving, San Francisco</p>
+${pending ? `<p class="banner">Not fully verified: ${(log.totalHours - log.signedHours).toFixed(2)} of ${log.totalHours.toFixed(2)} hours still need a food program's signature.</p>` : ""}
+<p class="total">Verified hours: ${log.signedHours.toFixed(2)} of ${log.totalHours.toFixed(2)}</p>
+${blocks}
+<p class="meta">Log ${esc(log.id)} \xB7 trip ${esc(log.tripId)} \xB7 generated ${esc((/* @__PURE__ */ new Date()).toISOString())}. Each verification code is a fingerprint of the hours a program signed; changing them afterwards breaks the code.</p>
+<p class="noprint"><button onclick="print()">Print or save as PDF</button></p>
+</body></html>`;
+}
+function validateSignatureImage(img) {
+  if (/^https:\/\/\S+$/i.test(img)) return;
+  const m = /^data:image\/(png|jpeg);base64,([A-Za-z0-9+/=]+)$/.exec(img ?? "");
+  if (!m) throw new Error("Signature must be a PNG/JPEG upload (data URL) or an https link to the stored file");
+  const bytes = Math.floor(m[2].length * 3 / 4);
+  if (bytes > MAX_SIGNATURE_BYTES) throw new Error("Signature image is too large (max 500 KB)");
+}
+async function fingerprint(log, entries, signer, signedAt) {
+  const canonical = JSON.stringify({
+    log: log.id,
+    trip: log.tripId,
+    driver: log.driverId,
+    volunteer: log.volunteerName,
+    studentId: log.studentId ?? null,
+    shiftDate: log.shiftDate,
+    entries: entries.map((e) => [e.id, e.receiverSiteId, e.start, e.end, e.hours, e.lbsDelivered, e.batches.map((b) => [b.batchId, b.lbs])]),
+    signer,
+    signedAt
+  });
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+function localDate(iso2, timeZone) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso2));
+}
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+function csvCell2(v) {
+  const s = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+var round13 = (x) => Math.round(x * 10) / 10;
+var round23 = (x) => Math.round(x * 100) / 100;
 
 // lib/records.ts
 var DONEE_STATEMENT = [
@@ -1434,7 +2179,7 @@ function buildDonationRecord(d, ctx) {
       fmv: cents(it.unitFmv * it.quantity)
     };
   });
-  const sum = (f) => cents(lines.reduce((s, l) => s + f(l), 0));
+  const sum2 = (f) => cents(lines.reduce((s, l) => s + f(l), 0));
   return {
     id: d.id,
     demo: ctx.demo,
@@ -1446,10 +2191,10 @@ function buildDonationRecord(d, ctx) {
     lines,
     totals: {
       pounds: Math.round(lines.reduce((s, l) => s + l.pounds, 0) * 10) / 10,
-      fmv: sum((l) => l.fmv),
-      basis: sum((l) => l.cogsAdjustment),
-      deduction: sum((l) => l.deduction),
-      excessOverBasis: sum((l) => l.excessOverBasis)
+      fmv: sum2((l) => l.fmv),
+      basis: sum2((l) => l.cogsAdjustment),
+      deduction: sum2((l) => l.deduction),
+      excessOverBasis: sum2((l) => l.excessOverBasis)
     },
     basisMethod: d.safeHarbor ? "safe_harbor" : "actual",
     fmvMethod: FMV_METHOD,
@@ -1666,6 +2411,59 @@ async function handle(body, ctx = {}) {
       const routes = body.state.offers.filter((o) => o.status === "accepted" || o.status === "offered").map((o) => o.route);
       return buildDispatchView({ routes, unassigned: body.state.unassigned, generatedAt: (/* @__PURE__ */ new Date()).toISOString(), totals: void 0 }, body.state.sites);
     }
+    case "forecast":
+      return forecastRange(body.context, body.locationIds, body.dates);
+    case "capacityPlan":
+      return capacityPlan(forecastRange(body.context, body.locationIds, body.dates), { booked: body.booked });
+    case "spikes":
+      return upcomingSpikes(body.context, body.locationIds, body.from, body.days);
+    case "annualOutlook":
+      return annualOutlook(body.profile, forecastRange(body.context, body.locationIds, body.dates));
+    case "prevention":
+      return preventionHints(body.history, body.minLbs);
+    case "volunteerLog":
+      return volunteerLogFromTrip(body.trip, body.driver, body.now);
+    case "signOff":
+      return signOff(body.log, body.receiverSiteId, body.signature, body.now);
+    case "verifyLog":
+      return verifyLog(body.log);
+    case "volunteerExport": {
+      const format = body.format === "csv" ? "csv" : "html";
+      return {
+        fileName: volunteerLogFileName(body.log, format),
+        mimeType: format === "csv" ? "text/csv" : "text/html",
+        content: format === "csv" ? volunteerLogCsv(body.log) : volunteerLogHtml(body.log)
+      };
+    }
+    case "volunteerSummary":
+      return volunteerHoursSummary(body.logs, body.driverId);
+    case "createOrders":
+      return ordersFromOffer(body.offer, body.now);
+    case "cancelOrders":
+      return cancelOrders(body.orders, body.offerId, body.reason ?? "reassigned", body.now);
+    case "orderView": {
+      const view = { driver: driverView, restaurant: restaurantView, receiver: receiverView }[body.role];
+      if (!view) throw new Error('role must be "driver", "restaurant" or "receiver"');
+      return view(body.orders, body.id);
+    }
+    case "arrive":
+      return markArrived(body.order, body.where, body.gps, body.now);
+    case "handoff":
+      try {
+        return { ok: true, order: confirmHandoff(body.order, body.code, body.now) };
+      } catch (err) {
+        if (!err.order) throw err;
+        return { ok: false, order: err.order, error: err.message };
+      }
+    case "pickup":
+      return completePickup(body.trip, body.order, body.evidence ?? {}, body.now);
+    case "dropoff":
+      try {
+        return { ok: true, ...completeDropoff(body.trip, body.order, String(body.pin ?? ""), body.evidence ?? {}, body.now) };
+      } catch (err) {
+        if (!err.order) throw err;
+        return { ok: false, order: err.order, error: err.message };
+      }
     case "donationRecords": {
       const recs = buildAllRecords(body.history, { donor: body.donor, locations: body.locations });
       return body.ids ? recs.filter((r) => body.ids.includes(r.id)) : recs;

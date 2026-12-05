@@ -33,6 +33,9 @@ export interface Driver {
     coolerLbs?: number; // how much cold food the coolers hold (default 50)
   };
   rating?: number; // 0–5, from receivers and restaurants
+  /** "volunteer": unpaid (e.g. students logging service hours); hours go to lib/volunteer.ts. Default "paid". */
+  kind?: "paid" | "volunteer";
+  volunteer?: { school?: string; studentId?: string; email?: string };
   completedTrips?: number;
 }
 
@@ -66,6 +69,8 @@ export const DEFAULT_PAY_RATES: PayRates = {
 };
 
 export const DEFAULT_HOT_BAG_LBS = 40;
+/** Routing weight only (nobody is charged): keeps volunteer routes compact. */
+export const VOLUNTEER_ROUTING_COST_PER_MILE = 0.1;
 export const DEFAULT_COOLER_LBS = 50;
 
 export interface PayBreakdown {
@@ -90,7 +95,9 @@ export interface Offer {
   vehicleId: string;
   route: PlannedRoute;
   jobIds: string[];
-  pay: PayBreakdown | null; // null for fleet partners (they bill the supplier)
+  pay: PayBreakdown | null; // null for fleet partners (they bill the supplier) and volunteers
+  volunteer: boolean; // unpaid volunteer trip: shows estimated service hours instead of pay
+  estHours: number; // planned engaged time, for volunteer-hour expectations
   supplierFee: number; // what the restaurant is charged for this trip
   status: OfferStatus;
   offeredAt: string;
@@ -128,6 +135,7 @@ export interface Trip {
   status: "active" | "completed";
   stops: StopProgress[];
   pay: PayBreakdown | null;
+  volunteer: boolean;
   startedAt: string;
   completedAt?: string;
 }
@@ -155,7 +163,7 @@ export function driverToVehicle(d: Driver, rates: PayRates, reliabilityWeight = 
     id: d.id,
     label: `${d.name} · ${d.vehicle.description}`,
     type: "gig_car",
-    carrier: "Direkt drivers",
+    carrier: d.kind === "volunteer" ? "Direkt volunteers" : "Direkt drivers",
     start: d.home,
     shift: d.availability,
     capacityLbs: d.vehicle.maxLbs,
@@ -167,9 +175,10 @@ export function driverToVehicle(d: Driver, rates: PayRates, reliabilityWeight = 
       cold: d.equipment.refrigerated ? undefined : d.equipment.cooler ? (d.equipment.coolerLbs ?? DEFAULT_COOLER_LBS) : 0,
     },
     maxStops: rates.maxStopsPerOffer,
-    costPerMile: rates.perMile,
-    costPerHour: rates.perMinute * 60,
-    fixedCost: rates.basePerTrip + reliabilityNudge,
+    // Volunteers cost nothing to dispatch; a small per-mile weight still keeps their routes short.
+    costPerMile: d.kind === "volunteer" ? VOLUNTEER_ROUTING_COST_PER_MILE : rates.perMile,
+    costPerHour: d.kind === "volunteer" ? 0 : rates.perMinute * 60,
+    fixedCost: (d.kind === "volunteer" ? 0 : rates.basePerTrip) + reliabilityNudge,
   };
 }
 
@@ -259,11 +268,13 @@ export async function dispatch(state: DispatchState, opts: DispatchOptions = {})
     : { routes: [], unassigned: jobs.map((j) => unassignedFromJob(j, "No drivers online")) };
 
   const driverIds = new Set(state.drivers.map((d) => d.id));
+  const volunteerIds = new Set(state.drivers.filter((d) => d.kind === "volunteer").map((d) => d.id));
   const expiresAt = new Date(Date.parse(now) + ttl * 1000).toISOString();
   const offers: Offer[] = plan.routes.map((route) => {
     const isDriver = driverIds.has(route.vehicleId);
-    const pay = isDriver ? quotePay(route, state.rates) : null;
-    const cost = pay ? pay.total : route.costUsd;
+    const isVolunteer = volunteerIds.has(route.vehicleId);
+    const pay = isDriver && !isVolunteer ? quotePay(route, state.rates) : null;
+    const cost = isVolunteer ? 0 : pay ? pay.total : route.costUsd;
     return {
       id: `offer-${route.vehicleId}-${Date.parse(now).toString(36)}`,
       driverId: isDriver ? route.vehicleId : null,
@@ -272,6 +283,8 @@ export async function dispatch(state: DispatchState, opts: DispatchOptions = {})
       jobIds: [...new Set(route.stops.map((s) => s.jobId))],
       pay,
       supplierFee: round2(cost * (1 + state.rates.platformFeePct)),
+      volunteer: isVolunteer,
+      estHours: Math.round((route.totalMinutes / 60) * 100) / 100,
       status: "offered",
       offeredAt: now,
       expiresAt,
@@ -329,6 +342,7 @@ export function startTrip(offer: Offer, now = new Date().toISOString()): Trip {
     status: "active",
     stops: offer.route.stops.map((s) => ({ ...s, status: "pending", flags: [] })),
     pay: offer.pay,
+    volunteer: offer.volunteer,
     startedAt: now,
   };
 }

@@ -92,3 +92,54 @@ test("receiver validation catches hand-conversion mistakes", () => {
   assert.ok(errors.some((e) => /acceptsTemps/.test(e)));
   assert.ok(errors.some((e) => /unknown day "friday"/.test(e)));
 });
+
+// ---------- citywide coverage on Track A's full database ----------
+import { applyGeocodes, batchesFromEntry } from "../lib/adapters.ts";
+import type { SurplusEntry } from "../lib/types.ts";
+
+const all = JSON.parse(readFileSync(new URL("../data/sf-restaurants.json", import.meta.url), "utf8")).restaurants;
+const overlay = JSON.parse(readFileSync(new URL("../data/restaurant-geocodes.json", import.meta.url), "utf8")).geocodes;
+
+test("≥98% of SF restaurants in Track A's database are routable", () => {
+  const { input, issues } = buildRoutingInput({
+    serviceDate: "2026-12-04",
+    restaurants: applyGeocodes(all, overlay),
+    receivers: [receiver()],
+    batches: all.map((r: any, i: number) => batch({ id: `all-${i}`, restaurantId: r.id, temp: "ambient", prepared: false })),
+    matches: all.map((_: any, i: number) => ({ batchId: `all-${i}`, receiverId: "rcv-test" })),
+  });
+  const share = input.jobs.length / all.length;
+  assert.ok(share >= 0.98, `only ${(share * 100).toFixed(1)}% routable`);
+  // every rejection says why
+  const restaurantIssues = issues.filter((i) => i.kind === "restaurant");
+  for (const i of restaurantIssues) assert.match(i.message, /coordinates|SFO|Outside San Francisco/);
+  assert.equal(new Set(input.sites.map((s) => s.id)).size, input.sites.length);
+});
+
+test("a surplus entry splits into hot / cold / ambient batches with deductions", () => {
+  const entry: SurplusEntry = {
+    id: "e1",
+    locationId: okDonor.id,
+    readyAt: "2026-12-05T05:30:00.000Z", // 9:30pm PST
+    safeHarbor: true,
+    createdAt: "2026-12-05T05:00:00.000Z",
+    items: [
+      { id: "i1", sku: null, name: "Lasagna", category: "hot_prepared", quantity: 4, unit: "tray", pounds: 24, unitFmv: 60, unitBasis: 0 },
+      { id: "i2", sku: null, name: "Chicken", category: "protein", quantity: 10, unit: "lb", pounds: 10, unitFmv: 8, unitBasis: 0 },
+      { id: "i3", sku: null, name: "Bread", category: "bakery", quantity: 20, unit: "loaf", pounds: 20, unitFmv: 6, unitBasis: 0 },
+    ],
+  };
+  const { batches, issues } = batchesFromEntry(entry, okDonor as any);
+  assert.deepEqual(issues, []);
+  assert.deepEqual(batches.map((b) => b.temp).sort(), ["ambient", "cold", "hot"]);
+  const hot = batches.find((b) => b.temp === "hot")!;
+  assert.equal(hot.readyAt, "21:30");
+  assert.equal(hot.availableUntil, "23:30");
+  assert.equal(hot.deductionUsd, 120); // safe harbor: 50% of $240 FMV
+  const caution = all.find((r: any) => r.safety === "caution");
+  if (caution) {
+    const held = batchesFromEntry({ ...entry, locationId: caution.id }, caution);
+    assert.ok(held.batches.every((b) => b.temp === "ambient" || !b.prepared));
+    assert.ok(held.issues.length >= 1);
+  }
+});

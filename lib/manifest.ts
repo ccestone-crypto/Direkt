@@ -158,6 +158,7 @@ export function carrierPacketText(manifest: SupplierManifest): string {
 }
 
 function csvCell(v: unknown): string {
-  const s = String(v ?? "");
+  const raw = String(v ?? "");
+  const s = typeof v === "string" && /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw; // spreadsheet formula injection
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
