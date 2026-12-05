@@ -2,8 +2,11 @@
 // with each vehicle's route drawn as a line between its stops.
 //
 // Leaflet touches `window` on import, so this module must never be server-rendered.
-//   Next.js: import the wrapper in ./DispatchMap.next.tsx (dynamic(..., { ssr: false })).
-//   Base44 / Vite: client-only already, so import this file directly.
+// Don't import it directly from a page; use one of the client-only entries:
+//   Next.js:            ./DispatchMap.next.tsx  (dynamic(..., { ssr: false }))
+//   Base44 / any React: ./DispatchMapClient.tsx (loads this after mount; Base44's default
+//                       TanStack Start apps server-render). JSX copies for Base44: base44/web/.
+// Works with react-leaflet v4 (React 18) and v5 (React 19).
 
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { CircleMarker, MapContainer, Marker, Polyline, Popup, TileLayer, Tooltip, useMap } from "react-leaflet";

@@ -5,17 +5,48 @@ and runs as one Base44 backend function.
 
 ## 1. Backend function
 
+Layout (what Base44 deploys):
 ```
-npm run build:base44
+base44/functions/direkt-dispatch/entry.ts   # thin wrapper: sign-in check, secrets, calls handle()
+base44/shared/direkt-dispatch.js            # generated bundle of base44/src + lib/ (no imports)
+base44/src/direkt-dispatch.ts               # the actions (source of the bundle)
 ```
-Paste `base44/dist/direkt-dispatch.js` into a new Base44 backend function named
-`direkt-dispatch`. It's one self-contained file with no dependencies. Every call is
-`POST { action, ... }`. See the header of `base44/functions/direkt-dispatch.ts` for
-each action's inputs and outputs. The function doesn't store anything; the app saves
-what comes back into the entities below.
+Base44 functions can only import from their own folder and `base44/shared/`, never `lib/`,
+so `lib/` stays the single source and `npm run build:base44` regenerates the bundle. Run it
+and commit the result whenever `lib/` changes, then `base44 functions deploy direkt-dispatch`
+(the tests check the bundle runs and has no Node-only imports).
 
-Before real drivers use it, add a check that the caller is signed in and allowed to
-act for the driver id they send. Base44's function template shows how to read the user.
+Every call is `POST { action, ... }` from a signed-in user:
+```js
+import { base44 } from "@/api/base44Client";
+const { data: next } = await base44.functions.invoke("direkt-dispatch", { action: "dispatch", state });
+// invoke() resolves to { data, ... }; errors come back as { error } with a 4xx status
+```
+See the header of `base44/src/direkt-dispatch.ts` for each action's inputs and outputs. The
+function doesn't store anything; the app saves what comes back into the entities below.
+It rejects callers who aren't signed in. Before real drivers use it, also check that the caller
+may act for the driver id they send.
+
+**Live traffic.** Set one secret and dispatch uses traffic-aware travel times automatically:
+```
+base44 secrets set GOOGLE_MAPS_API_KEY=...     # Google Routes API (computeRouteMatrix)
+base44 secrets set TOMTOM_API_KEY=...          # or TomTom Matrix Routing v2
+```
+Keys are read with `secrets.get()` inside the handler and are never taken from the request.
+Send `options.traffic = false` to skip traffic for a call. Each dispatch costs about
+(samples × N²) matrix elements with the provider, where N = vehicles + 2 × batches.
+
+## 1b. Dispatch map in the Base44 frontend
+
+Copy `base44/web/components/dispatch/DispatchMap.jsx` and `DispatchMapClient.jsx` into the
+app's `src/components/dispatch/`, and add `leaflet` plus `react-leaflet` (`^4.2.1` if the app is
+on React 18, `^5` on React 19). Import only the client wrapper; it loads Leaflet after mount,
+which matters because Base44's default TanStack Start apps render on the server:
+```jsx
+import DispatchMap from "@/components/dispatch/DispatchMapClient";
+const { data: view } = await base44.functions.invoke("direkt-dispatch", { action: "dispatchView", state });
+<DispatchMap view={view} height={560} />
+```
 
 ## 2. Entities
 

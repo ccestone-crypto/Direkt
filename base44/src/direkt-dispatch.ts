@@ -1,5 +1,7 @@
-// Base44 backend function: one endpoint for the driver app, supplier view and dispatcher.
-// Build a single pasteable file with `npm run build:base44` → base44/dist/direkt-dispatch.js.
+// Logic for the Base44 backend function `direkt-dispatch`: one endpoint for the driver
+// app, supplier view and dispatch map. `npm run build:base44` bundles this file and lib/
+// into base44/shared/direkt-dispatch.js, which base44/functions/direkt-dispatch/entry.ts
+// imports (Base44 functions can't import from outside base44/).
 //
 // POST JSON { action, ... }. State is passed in and returned; store it in Base44 entities.
 //   buildInput   { args: BuildInputArgs }                       → { input, issues }
@@ -10,6 +12,12 @@
 //   confirmStop  { trip, seq, evidence, now? }                  → { trip, evidence | null }
 //   earnings     { trips, driverId }                            → earnings summary
 //   manifest     { state, supplierSiteIds? }                    → supplier manifest for accepted/offered routes
+//   dispatchView { state }                                      → pins + route lines for the dispatch map
+//
+// Live traffic: dispatch/respond/expire use traffic-aware travel times whenever the function
+// has a GOOGLE_MAPS_API_KEY or TOMTOM_API_KEY secret. Send options.traffic = false to skip it,
+// or options.traffic = { provider: "google" | "tomtom", stepMin? } to choose. Keys never come
+// from the request body.
 
 import { buildRoutingInput } from "../../lib/adapters.ts";
 import {
@@ -23,8 +31,18 @@ import {
   startTrip,
 } from "../../lib/drivers.ts";
 import { supplierManifest } from "../../lib/manifest.ts";
+import { buildDispatchView } from "../../lib/dispatch.ts";
+import type { TrafficRequest } from "../../lib/routing.ts";
 
-export async function handle(body: any): Promise<unknown> {
+export interface HandleContext {
+  /** Provider API keys, read from Base44 secrets by entry.ts. */
+  trafficKeys?: { google?: string; tomtom?: string };
+}
+
+export async function handle(body: any, ctx: HandleContext = {}): Promise<unknown> {
+  if (body && typeof body === "object" && body.state?.serviceDate) {
+    body = { ...body, options: routingOptions(body.options, body.state.serviceDate, ctx) };
+  }
   switch (body?.action) {
     case "buildInput":
       return buildRoutingInput(body.args);
@@ -54,18 +72,28 @@ export async function handle(body: any): Promise<unknown> {
       const routes = body.state.offers.filter((o: any) => o.status === "accepted" || o.status === "offered").map((o: any) => o.route);
       return supplierManifest({ routes, unassigned: body.state.unassigned } as any, body.supplierSiteIds);
     }
+    case "dispatchView": {
+      const routes = body.state.offers.filter((o: any) => o.status === "accepted" || o.status === "offered").map((o: any) => o.route);
+      return buildDispatchView({ routes, unassigned: body.state.unassigned, generatedAt: new Date().toISOString(), totals: undefined } as any, body.state.sites);
+    }
     default:
       throw new Error(`Unknown action "${body?.action}"`);
   }
 }
 
-const deno = (globalThis as any).Deno;
-if (deno?.serve) {
-  deno.serve(async (req: Request) => {
-    try {
-      return Response.json(await handle(await req.json()));
-    } catch (err) {
-      return Response.json({ error: (err as Error).message }, { status: 400 });
-    }
-  });
+/** Turns the client's traffic choice into a TrafficRequest with a server-side key (never the client's). */
+function routingOptions(options: any, serviceDate: string, ctx: HandleContext) {
+  const o = { ...(options ?? {}) };
+  const want = o.traffic;
+  delete o.traffic;
+  if (want === false) return o;
+  const keys = ctx.trafficKeys ?? {};
+  const provider: "google" | "tomtom" | undefined =
+    want?.provider === "google" || want?.provider === "tomtom" ? want.provider : keys.google ? "google" : keys.tomtom ? "tomtom" : undefined;
+  const apiKey = provider ? keys[provider] : undefined;
+  if (provider && apiKey) {
+    const traffic: TrafficRequest = { provider, apiKey, serviceDate, stepMin: typeof want?.stepMin === "number" ? want.stepMin : undefined };
+    o.traffic = traffic;
+  }
+  return o;
 }

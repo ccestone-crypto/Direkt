@@ -1,6 +1,7 @@
 // Plan tonight's routes from real records, and optionally create driver offers.
 //
 //   node scripts/plan-routes.ts --records path/to/records.json [--drivers path/to/drivers.json] [--offline]
+//                                [--traffic google|tomtom]   (key in GOOGLE_MAPS_API_KEY / TOMTOM_API_KEY)
 //
 // records.json = BuildInputArgs from lib/adapters.ts:
 //   { serviceDate, restaurants, receivers, batches, matches, vehicles? }
@@ -35,6 +36,11 @@ const arg = (name: string) => {
 const recordsPath = arg("--records");
 const driversPath = arg("--drivers");
 const offline = argv.includes("--offline");
+const trafficProvider = arg("--traffic") as "google" | "tomtom" | undefined;
+if (trafficProvider && trafficProvider !== "google" && trafficProvider !== "tomtom") {
+  console.error('--traffic must be "google" or "tomtom"');
+  process.exit(1);
+}
 if (!recordsPath) {
   console.error("Usage: node scripts/plan-routes.ts --records records.json [--drivers drivers.json] [--offline]");
   process.exit(1);
@@ -53,13 +59,21 @@ if (input.jobs.length === 0) {
   process.exit(1);
 }
 
+const traffic = trafficProvider && !offline
+  ? {
+      provider: trafficProvider,
+      apiKey: process.env[trafficProvider === "google" ? "GOOGLE_MAPS_API_KEY" : "TOMTOM_API_KEY"] ?? "",
+      serviceDate: records.serviceDate,
+    }
+  : undefined;
+
 const drivers: Driver[] = driversPath ? JSON.parse(await readFile(driversPath, "utf8")) : [];
 const out = new URL("../out/", import.meta.url);
 await mkdir(out, { recursive: true });
 
 if (drivers.length) {
   // Driver mode: plan over online drivers + fleet partners and create offers.
-  const state = await dispatch(newDispatchState({ serviceDate: records.serviceDate, input, drivers }), { geometry: !offline });
+  const state = await dispatch(newDispatchState({ serviceDate: records.serviceDate, input, drivers }), { geometry: !offline, traffic });
   await writeFile(new URL("offers.json", out), JSON.stringify(state, null, 2));
   for (const o of state.offers) {
     const who = o.driverId ? `driver ${o.driverId}: pay $${o.pay!.total} (${o.pay!.miles} mi, ${o.pay!.minutes} min, ${o.pay!.lbs} lbs)` : `fleet ${o.vehicleId}`;
@@ -73,7 +87,9 @@ if (drivers.length) {
     process.exit(1);
   }
   const matrix = offline ? haversineMatrix(routingCoords(input)) : await cachedMatrix(input);
-  const plan = await planRoutes(input, { matrix, geometry: !offline });
+  const plan = await planRoutes(input, { matrix, geometry: !offline, traffic });
+  if (plan.traffic) console.log(`Travel times: live ${plan.traffic.provider} traffic, ${plan.traffic.samples} departure samples every ${plan.traffic.stepMin} min`);
+  else if (traffic) console.warn(`Traffic unavailable (${plan.trafficError}); used free-flow road times × trafficFactor`);
   const manifest = supplierManifest(plan);
   console.log(carrierPacketText(manifest));
   await writeFile(new URL("plan.json", out), JSON.stringify(plan, null, 2));

@@ -70,6 +70,16 @@ export interface Matrix {
   minutes: number[][];
   miles: number[][];
   source: "osrm" | "haversine" | "cached";
+  traffic?: TrafficSlices; // time-dependent travel times; when present the solver uses these instead of `minutes`
+}
+
+/** Traffic-aware travel minutes sampled at departures startMin, startMin+stepMin, … (minutes after local midnight). */
+export interface TrafficSlices {
+  provider: "google" | "tomtom";
+  startMin: number;
+  stepMin: number;
+  minutes: number[][][]; // [slice][from][to], same order as Matrix.coords
+  fetchedAt: string; // ISO time the provider was asked
 }
 
 export interface PlannedStop {
@@ -135,6 +145,9 @@ export interface UnassignedJob {
 export interface RoutePlan {
   generatedAt: string;
   matrixSource: Matrix["source"];
+  /** Live/predicted traffic used for travel times, or null if times are free-flow × trafficFactor. */
+  traffic: { provider: TrafficSlices["provider"]; fetchedAt: string; samples: number; stepMin: number } | null;
+  trafficError?: string; // why traffic was requested but not used (key missing, provider error)
   routes: PlannedRoute[];
   unassigned: UnassignedJob[];
   totals: {

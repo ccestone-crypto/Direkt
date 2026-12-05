@@ -17,6 +17,6 @@
     "lib",
     "scripts",
     "tests",
-    "base44/functions"
+    "base44"
   ]
 }

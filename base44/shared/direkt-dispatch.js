@@ -96,6 +96,129 @@ function range(a, b) {
   return Array.from({ length: b - a }, (_, i) => a + i);
 }
 
+// lib/traffic.ts
+var MAX_SLICES = 12;
+async function fetchTrafficSlices(coords, o) {
+  if (!o.apiKey) throw new Error(`No API key for ${o.provider} traffic`);
+  const step = Math.max(15, o.stepMin ?? 60);
+  const count = Math.min(MAX_SLICES, Math.floor(Math.max(0, o.toMin - o.fromMin) / step) + 1);
+  const tz = o.timeZone ?? "America/Los_Angeles";
+  const now2 = o.now ?? /* @__PURE__ */ new Date();
+  const doFetch = o.fetch ?? fetch;
+  const minutes = [];
+  let miles;
+  let lastAt = "";
+  let last;
+  for (let k = 0; k < count; k++) {
+    const at = localToDate(o.serviceDate, o.fromMin + k * step, tz);
+    const depart = at.getTime() <= now2.getTime() + 6e4 ? "now" : at.toISOString();
+    if (!(depart === "now" && lastAt === "now" && last)) {
+      last = o.provider === "google" ? await googleMatrix(coords, depart, o.apiKey, doFetch) : await tomtomMatrix(coords, depart, o.apiKey, doFetch);
+    }
+    lastAt = depart;
+    minutes.push(last.minutes);
+    miles ??= last.miles;
+  }
+  return { provider: o.provider, startMin: o.fromMin, stepMin: step, minutes, fetchedAt: now2.toISOString(), miles };
+}
+function withTraffic(base, t) {
+  const n = base.coords.length;
+  for (const s of t.minutes) if (s.length !== n) throw new Error("Traffic slices don't match the matrix size");
+  const miles = t.miles ? base.miles.map((row, i) => row.map((m, j) => Number.isFinite(t.miles[i][j]) ? t.miles[i][j] : m)) : base.miles;
+  const minutes = t.minutes.map((s) => s.map((row, i) => row.map((v, j) => Number.isFinite(v) ? v : base.minutes[i][j])));
+  return { ...base, miles, traffic: { provider: t.provider, startMin: t.startMin, stepMin: t.stepMin, minutes, fetchedAt: t.fetchedAt } };
+}
+var METERS_PER_MILE = 1609.344;
+async function googleMatrix(coords, depart, key, doFetch) {
+  const n = coords.length;
+  const minutes = grid(n, Infinity);
+  const miles = grid(n, Infinity);
+  const B = 25;
+  const wp = (c) => ({ waypoint: { location: { latLng: { latitude: c.lat, longitude: c.lng } } } });
+  for (let oi = 0; oi < n; oi += B) {
+    for (let di = 0; di < n; di += B) {
+      const origins = coords.slice(oi, oi + B);
+      const destinations = coords.slice(di, di + B);
+      const body = {
+        origins: origins.map(wp),
+        destinations: destinations.map(wp),
+        travelMode: "DRIVE",
+        routingPreference: "TRAFFIC_AWARE"
+      };
+      if (depart !== "now") body.departureTime = depart;
+      const res = await doFetch("https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Goog-Api-Key": key,
+          "X-Goog-FieldMask": "originIndex,destinationIndex,duration,distanceMeters,status,condition"
+        },
+        body: JSON.stringify(body)
+      });
+      if (!res.ok) throw new Error(`Google Routes ${res.status}: ${(await res.text()).slice(0, 300)}`);
+      const rows = await res.json();
+      for (const e of rows) {
+        if (e.status && e.status.code || e.condition !== "ROUTE_EXISTS") continue;
+        const i = oi + e.originIndex;
+        const j = di + e.destinationIndex;
+        minutes[i][j] = parseFloat(String(e.duration)) / 60;
+        miles[i][j] = (e.distanceMeters ?? 0) / METERS_PER_MILE;
+      }
+    }
+  }
+  return { minutes: zeroDiagonal(minutes), miles: zeroDiagonal(miles) };
+}
+async function tomtomMatrix(coords, depart, key, doFetch) {
+  const n = coords.length;
+  const minutes = grid(n, Infinity);
+  const miles = grid(n, Infinity);
+  const B = 100;
+  const pt = (c) => ({ point: { latitude: c.lat, longitude: c.lng } });
+  for (let oi = 0; oi < n; oi += B) {
+    for (let di = 0; di < n; di += B) {
+      const res = await doFetch(`https://api.tomtom.com/routing/matrix/2?key=${encodeURIComponent(key)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          origins: coords.slice(oi, oi + B).map(pt),
+          destinations: coords.slice(di, di + B).map(pt),
+          options: { departAt: depart, traffic: "live", travelMode: "car", routeType: "fastest" }
+        })
+      });
+      if (!res.ok) throw new Error(`TomTom Matrix ${res.status}: ${(await res.text()).slice(0, 300)}`);
+      const out = await res.json();
+      for (const c of out.data ?? []) {
+        if (!c.routeSummary) continue;
+        const i = oi + c.originIndex;
+        const j = di + c.destinationIndex;
+        minutes[i][j] = c.routeSummary.travelTimeInSeconds / 60;
+        miles[i][j] = c.routeSummary.lengthInMeters / METERS_PER_MILE;
+      }
+    }
+  }
+  return { minutes: zeroDiagonal(minutes), miles: zeroDiagonal(miles) };
+}
+function localToDate(serviceDate, min, timeZone) {
+  const [y, m, d] = serviceDate.split("-").map(Number);
+  const wallUtc = Date.UTC(y, m - 1, d, 0, 0) + min * 6e4;
+  let t = wallUtc - offsetMinutes(new Date(wallUtc), timeZone) * 6e4;
+  t = wallUtc - offsetMinutes(new Date(t), timeZone) * 6e4;
+  return new Date(t);
+}
+function offsetMinutes(at, timeZone) {
+  const name = new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "longOffset" }).formatToParts(at).find((p) => p.type === "timeZoneName").value;
+  const m = /GMT([+-])(\d{2}):?(\d{2})?/.exec(name);
+  if (!m) return 0;
+  return (m[1] === "-" ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3] ?? 0));
+}
+function grid(n, v) {
+  return Array.from({ length: n }, () => new Array(n).fill(v));
+}
+function zeroDiagonal(g) {
+  for (let i = 0; i < g.length; i++) g[i][i] = 0;
+  return g;
+}
+
 // lib/routing.ts
 var DEFAULTS = {
   pickupServiceMinutes: 10,
@@ -117,9 +240,24 @@ async function planRoutes(input, options = {}) {
   if (matrix) assertMatrixMatches(matrix, model.coords);
   else if (options.offline) matrix = haversineMatrix(model.coords);
   else matrix = await buildMatrix(model.coords, { baseUrl: opts.osrmUrl });
+  let trafficError;
+  if (options.traffic && !options.offline && !matrix.traffic && model.V > 0) {
+    try {
+      matrix = withTraffic(matrix, await fetchTrafficSlices(model.coords, { ...options.traffic, ...trafficSpan(model, options.traffic.stepMin) }));
+    } catch (err) {
+      trafficError = err.message;
+    }
+  }
   const plan = solve(model, matrix, opts);
+  if (trafficError) plan.trafficError = trafficError;
   if (opts.geometry && !options.offline) await attachGeometry(plan, opts.osrmUrl);
   return plan;
+}
+function trafficSpan(model, stepMin = 60) {
+  const fromMin = Math.min(...model.shiftStart);
+  const toMin = Math.max(fromMin, Math.min(Math.max(...model.shiftEnd), Math.max(...model.nodes.map((n) => n.close).filter(Number.isFinite))));
+  const step = Math.max(stepMin, Math.ceil((toMin - fromMin) / 11 / 15) * 15);
+  return { fromMin, toMin, stepMin: step };
 }
 function parseTime(s) {
   const m = /^(\d{1,2}):(\d{2})$/.exec(s.trim());
@@ -206,6 +344,11 @@ var Solver = class {
   N;
   tmin;
   tmiles;
+  // Time-dependent travel minutes (live traffic), [slice][from][to] flattened; empty when free-flow.
+  tsl = new Float64Array(0);
+  tK = 0;
+  tStart = 0;
+  tStep = 60;
   pickStamp;
   pickDepart;
   stamp = 0;
@@ -225,9 +368,38 @@ var Solver = class {
         this.tmiles[a * N + b] = ca === cb ? 0 : matrix.miles[ca][cb];
       }
     }
+    if (matrix.traffic) {
+      const tr = matrix.traffic;
+      this.tK = tr.minutes.length;
+      this.tStart = tr.startMin;
+      this.tStep = tr.stepMin;
+      this.tsl = new Float64Array(this.tK * N * N);
+      for (let k = 0; k < this.tK; k++) {
+        for (let a = 0; a < N; a++) {
+          for (let b = 0; b < N; b++) {
+            const ca = m.nodes[a].coord;
+            const cb = m.nodes[b].coord;
+            this.tsl[k * N * N + a * N + b] = ca === cb ? 0 : tr.minutes[k][ca][cb];
+          }
+        }
+      }
+    }
     this.pickStamp = new Int32Array(m.J);
     this.pickDepart = new Float64Array(m.J);
     this.rngState = opts.seed >>> 0 || 1;
+  }
+  /** Minutes from node a to node b leaving at time t (traffic-aware when slices exist). */
+  tt(a, b, t) {
+    const N = this.N;
+    if (this.tK === 0) return this.tmin[a * N + b];
+    const x = (t - this.tStart) / this.tStep;
+    const NN = N * N;
+    if (x <= 0) return this.tsl[a * N + b];
+    if (x >= this.tK - 1) return this.tsl[(this.tK - 1) * NN + a * N + b];
+    const i = x | 0;
+    const f = x - i;
+    const o = i * NN + a * N + b;
+    return this.tsl[o] * (1 - f) + this.tsl[o + NN] * f;
   }
   rng() {
     let t = this.rngState = this.rngState + 1831565813 >>> 0;
@@ -253,7 +425,10 @@ var Solver = class {
     let hot = 0;
     let cold = 0;
     const stamp = ++this.stamp;
-    let t = Math.max(m.shiftStart[v], m.nodes[seq[0]].open - this.tmin[v * N + seq[0]]);
+    const open0 = m.nodes[seq[0]].open;
+    let lead = this.tt(v, seq[0], open0);
+    lead = this.tt(v, seq[0], open0 - lead);
+    let t = Math.max(m.shiftStart[v], open0 - lead);
     const t0 = t;
     let miles = 0;
     let load = 0;
@@ -262,7 +437,7 @@ var Solver = class {
     let pos = v;
     for (const node of seq) {
       const nd = m.nodes[node];
-      const tt = this.tmin[pos * N + node];
+      const tt = this.tt(pos, node, t);
       if (!(tt < Infinity)) return Infinity;
       t += tt;
       miles += this.tmiles[pos * N + node];
@@ -294,7 +469,7 @@ var Solver = class {
       pos = node;
     }
     if (this.opts.returnToStart) {
-      t += this.tmin[pos * N + v];
+      t += this.tt(pos, v, t);
       miles += this.tmiles[pos * N + v];
     }
     if (t > m.shiftEnd[v]) return Infinity;
@@ -489,7 +664,7 @@ var Solver = class {
       }
       return "No vehicle is allowed to deliver to this receiver";
     }
-    const direct = this.tmin[p * N + d];
+    const direct = this.tt(p, d, m.nodes[p].open + m.nodes[p].service);
     const earliest = m.nodes[p].open + m.nodes[p].service + direct;
     if (earliest > drop.close) {
       return `Earliest possible arrival ${formatTime(earliest)} is after ${drop.site?.name} stops receiving at ${formatTime(drop.close)}`;
@@ -578,6 +753,7 @@ function solve(model, matrix, opts) {
   return {
     generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
     matrixSource: matrix.source,
+    traffic: matrix.traffic ? { provider: matrix.traffic.provider, fetchedAt: matrix.traffic.fetchedAt, samples: matrix.traffic.minutes.length, stepMin: matrix.traffic.stepMin } : null,
     routes,
     unassigned,
     totals: {
@@ -1036,8 +1212,99 @@ function csvCell(v) {
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-// base44/functions/direkt-dispatch.ts
-async function handle(body) {
+// lib/dispatch.ts
+var PIN_STYLES = {
+  restaurant: { color: "#ea580c", label: "Restaurant", glyph: "R" },
+  receiver: { color: "#2563eb", label: "Receiver (meal program)", glyph: "M" },
+  pantry: { color: "#16a34a", label: "Pantry / food bank", glyph: "P" }
+};
+var PANTRY_NAME = /\b(pantry|pantries|food bank)\b/i;
+function pinKind(site) {
+  if (site.kind === "supplier") return "restaurant";
+  if (site.kind !== "receiver") return null;
+  if (site.receiverType) return site.receiverType === "pantry" ? "pantry" : "receiver";
+  return PANTRY_NAME.test(site.name) ? "pantry" : "receiver";
+}
+function buildDispatchView(plan, sites) {
+  const pins = /* @__PURE__ */ new Map();
+  for (const s of sites) {
+    const kind = pinKind(s);
+    if (!kind) continue;
+    pins.set(s.id, {
+      id: s.id,
+      kind,
+      name: s.name,
+      address: s.address,
+      lat: s.lat,
+      lng: s.lng,
+      color: PIN_STYLES[kind].color,
+      instructions: s.instructions,
+      visits: []
+    });
+  }
+  for (const r of plan.routes) {
+    for (const s of r.stops) {
+      pins.get(s.siteId)?.visits.push({
+        vehicleId: r.vehicleId,
+        vehicleLabel: r.vehicleLabel,
+        routeColor: r.color,
+        seq: s.seq,
+        type: s.type,
+        eta: s.serviceStart,
+        window: `${s.window.start}\u2013${s.window.end}`,
+        lbs: s.lbs,
+        temp: s.temp,
+        batchId: s.batchId,
+        description: s.description
+      });
+    }
+  }
+  for (const p of pins.values()) p.visits.sort((a, b) => a.eta.localeCompare(b.eta));
+  const routes = plan.routes.map(toDispatchRoute);
+  const all = [...[...pins.values()].map((p) => [p.lat, p.lng]), ...routes.flatMap((r) => r.positions)];
+  return {
+    generatedAt: plan.generatedAt,
+    pins: [...pins.values()],
+    routes,
+    unassigned: plan.unassigned,
+    bounds: boundsOf(all),
+    totals: plan.totals
+  };
+}
+function toDispatchRoute(r) {
+  const road = r.geometry && r.geometry.coordinates.length >= 2 && r.geometrySource !== "straight-line";
+  const positions = road ? r.geometry.coordinates.map(([lng, lat]) => [lat, lng]) : [[r.start.lat, r.start.lng], ...r.stops.map((s) => [s.lat, s.lng])];
+  return {
+    vehicleId: r.vehicleId,
+    label: r.vehicleLabel,
+    carrier: r.carrier,
+    color: r.color,
+    positions,
+    straightLine: !road,
+    start: r.start,
+    stops: r.stops.length,
+    miles: r.totalMiles,
+    minutes: r.totalMinutes,
+    endAt: r.endAt
+  };
+}
+function boundsOf(points) {
+  if (points.length === 0) return null;
+  let s = Infinity, w = Infinity, n = -Infinity, e = -Infinity;
+  for (const [lat, lng] of points) {
+    s = Math.min(s, lat);
+    n = Math.max(n, lat);
+    w = Math.min(w, lng);
+    e = Math.max(e, lng);
+  }
+  return [[s, w], [n, e]];
+}
+
+// base44/src/direkt-dispatch.ts
+async function handle(body, ctx = {}) {
+  if (body && typeof body === "object" && body.state?.serviceDate) {
+    body = { ...body, options: routingOptions(body.options, body.state.serviceDate, ctx) };
+  }
   switch (body?.action) {
     case "buildInput":
       return buildRoutingInput(body.args);
@@ -1067,19 +1334,27 @@ async function handle(body) {
       const routes = body.state.offers.filter((o) => o.status === "accepted" || o.status === "offered").map((o) => o.route);
       return supplierManifest({ routes, unassigned: body.state.unassigned }, body.supplierSiteIds);
     }
+    case "dispatchView": {
+      const routes = body.state.offers.filter((o) => o.status === "accepted" || o.status === "offered").map((o) => o.route);
+      return buildDispatchView({ routes, unassigned: body.state.unassigned, generatedAt: (/* @__PURE__ */ new Date()).toISOString(), totals: void 0 }, body.state.sites);
+    }
     default:
       throw new Error(`Unknown action "${body?.action}"`);
   }
 }
-var deno = globalThis.Deno;
-if (deno?.serve) {
-  deno.serve(async (req) => {
-    try {
-      return Response.json(await handle(await req.json()));
-    } catch (err) {
-      return Response.json({ error: err.message }, { status: 400 });
-    }
-  });
+function routingOptions(options, serviceDate, ctx) {
+  const o = { ...options ?? {} };
+  const want = o.traffic;
+  delete o.traffic;
+  if (want === false) return o;
+  const keys = ctx.trafficKeys ?? {};
+  const provider = want?.provider === "google" || want?.provider === "tomtom" ? want.provider : keys.google ? "google" : keys.tomtom ? "tomtom" : void 0;
+  const apiKey = provider ? keys[provider] : void 0;
+  if (provider && apiKey) {
+    const traffic = { provider, apiKey, serviceDate, stepMin: typeof want?.stepMin === "number" ? want.stepMin : void 0 };
+    o.traffic = traffic;
+  }
+  return o;
 }
 export {
   handle
