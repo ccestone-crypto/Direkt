@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
-import { CircleMarker, MapContainer, Polyline, Popup, TileLayer, Tooltip, useMap } from "react-leaflet";
+import { CircleMarker, MapContainer, Polyline, Popup, Tooltip, useMap } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
+import { Basemap, MapStyles, usePrefersDark } from "@/components/dispatch/DispatchMap";
 import { staticJson } from "@/lib/api";
 
 // The master key: every SF food business, every receiver, our group's locations and tonight's routes.
 const COLORS = {
-  restaurant: "#8a979c", // every other SF food business
-  ours: "#ea580c", // the group's locations (same orange as the dispatch map)
-  meal: "#2563eb",
-  pantry: "#16a34a",
-  candidate: "#2563eb",
-  blocked: "#a8321f",
+  restaurant: "#7d8b86", // every other SF food business: quiet background dots
+  ours: "#d9622b", // the group's locations (same orange as the dispatch map)
+  meal: "#2f6bd6",
+  pantry: "#1f8f5a",
+  candidate: "#2f6bd6",
+  blocked: "#c0392b",
 };
 
 const isPantry = (r) => /pantry|food_bank|food bank/i.test(`${r.type} ${r.name}`);
@@ -29,6 +30,8 @@ export default function MasterMap() {
   const [show, setShow] = useState({ restaurants: true, ours: true, receivers: true, candidates: false, routes: true });
   const [q, setQ] = useState("");
   const [target, setTarget] = useState(null);
+  const dark = usePrefersDark();
+  const ring = dark ? "#1a1d1e" : "#ffffff";
 
   useEffect(() => {
     Promise.all(["restaurants", "receivers", "group", "tonight"].map((n) => staticJson(`/data/${n}.json`)))
@@ -66,7 +69,7 @@ export default function MasterMap() {
         <Layer k="ours" color={COLORS.ours} label={`${data.group.name} locations`} count={groupLocs.length} />
         <Layer k="receivers" color={COLORS.meal} label="Receivers: meal programs, shelters, food bank" count={data.receivers.length} />
         <Layer k="candidates" color={COLORS.candidate} hollow label="Receiver candidates (DPH, unverified)" count={data.candidates.length} />
-        <Layer k="routes" color="#7c3aed" label="Tonight's routes (demo night)" count={data.tonight.routes.length} />
+        <Layer k="routes" color="#6a4fd1" label="Tonight's routes (demo night)" count={data.tonight.routes.length} />
         <p className="small muted">Red outline: inspection closure in the last 12 months ({blocked}); prepared food from these is held back.</p>
 
         <h2>Find a restaurant</h2>
@@ -91,43 +94,47 @@ export default function MasterMap() {
         <p className="small muted">{data.receiverNote}</p>
       </aside>
 
-      <div className="map-main">
+      <div className={`map-main direkt-map${dark ? " is-dark" : ""}`}>
+        <MapStyles />
         <MapContainer center={[37.7749, -122.4194]} zoom={13} preferCanvas style={{ height: "100%", width: "100%" }}>
-          <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" attribution="&copy; OpenStreetMap contributors" maxZoom={19} />
+          <Basemap dark={dark} />
           <FlyTo target={target} />
 
           {show.restaurants && data.restaurants.filter((r) => !ours.has(r.id)).map((r) => (
-            <CircleMarker key={r.id} center={[r.la, r.lo]} radius={3}
-              pathOptions={{ color: r.sf === "blocked" ? COLORS.blocked : COLORS.restaurant, weight: r.sf === "blocked" ? 2 : 1, fillColor: COLORS.restaurant, fillOpacity: 0.55 }}>
+            <CircleMarker key={r.id} center={[r.la, r.lo]} radius={r.sf === "blocked" ? 3.5 : 2.6}
+              pathOptions={r.sf === "blocked"
+                ? { color: COLORS.blocked, weight: 1.5, fillColor: COLORS.blocked, fillOpacity: 0.35 }
+                : { stroke: false, fillColor: COLORS.restaurant, fillOpacity: dark ? 0.55 : 0.45 }}>
               <Popup><b>{r.n}</b><br />{r.a}<br />{r.nb} · {r.s}{r.sf && r.sf !== "ok" ? ` · inspection: ${r.sf}` : ""}</Popup>
             </CircleMarker>
           ))}
 
           {show.routes && data.tonight.routes.map((r) => (
-            <Polyline key={r.vehicleId} positions={r.positions} pathOptions={{ color: r.color, weight: 4, opacity: 0.85, dashArray: r.straightLine ? "6 8" : undefined }}>
+            [<Polyline key={`${r.vehicleId}-casing`} positions={r.positions} interactive={false} pathOptions={{ color: ring, weight: 7, opacity: 0.9, lineCap: "round", lineJoin: "round" }} />,
+            <Polyline key={r.vehicleId} positions={r.positions} pathOptions={{ color: r.color, weight: 4, opacity: 0.95, lineCap: "round", lineJoin: "round", dashArray: r.straightLine ? "2 8" : undefined }}>
               <Tooltip sticky>{r.label} ({r.carrier}): {r.stops} stops, {r.miles} mi</Tooltip>
-            </Polyline>
+            </Polyline>]
           ))}
           {show.routes && data.tonight.pins.filter((p) => p.visits.length).map((p) => (
-            <CircleMarker key={`stop-${p.id}`} center={[p.lat, p.lng]} radius={7} pathOptions={{ color: "#fff", weight: 2, fillColor: p.color, fillOpacity: 1 }}>
+            <CircleMarker key={`stop-${p.id}`} center={[p.lat, p.lng]} radius={6} pathOptions={{ color: ring, weight: 2, fillColor: p.color, fillOpacity: 1 }}>
               <Popup><b>{p.name}</b><br />{p.visits.map((v) => <div key={`${v.vehicleId}-${v.seq}`}>{v.eta} {v.type} · {v.vehicleLabel} · {v.lbs} lbs</div>)}</Popup>
             </CircleMarker>
           ))}
 
           {show.candidates && data.candidates.map((c) => (
-            <CircleMarker key={c.id} center={[c.lat, c.lng]} radius={5} pathOptions={{ color: COLORS.candidate, weight: 2, fillOpacity: 0 }}>
+            <CircleMarker key={c.id} center={[c.lat, c.lng]} radius={5} pathOptions={{ color: COLORS.candidate, weight: 1.5, dashArray: "2 3", fillColor: COLORS.candidate, fillOpacity: 0.08 }}>
               <Popup><b>{c.name}</b><br />{c.address}<br />Candidate from DPH permits; hours and food rules not verified.</Popup>
             </CircleMarker>
           ))}
 
           {show.receivers && data.receivers.map((r) => (
-            <CircleMarker key={r.id} center={[r.lat, r.lng]} radius={7} pathOptions={{ color: "#fff", weight: 2, fillColor: isPantry(r) ? COLORS.pantry : COLORS.meal, fillOpacity: 1 }}>
+            <CircleMarker key={r.id} center={[r.lat, r.lng]} radius={6.5} pathOptions={{ color: ring, weight: 2, fillColor: isPantry(r) ? COLORS.pantry : COLORS.meal, fillOpacity: 1 }}>
               <Popup><b>{r.name}</b><br />{r.address}<br />{r.type}</Popup>
             </CircleMarker>
           ))}
 
           {show.ours && groupLocs.map((r) => (
-            <CircleMarker key={`ours-${r.id}`} center={[r.la, r.lo]} radius={8} pathOptions={{ color: r.sf === "blocked" ? COLORS.blocked : "#fff", weight: 2, fillColor: COLORS.ours, fillOpacity: 1 }}>
+            <CircleMarker key={`ours-${r.id}`} center={[r.la, r.lo]} radius={7.5} pathOptions={{ color: r.sf === "blocked" ? COLORS.blocked : ring, weight: 2.5, fillColor: COLORS.ours, fillOpacity: 1 }}>
               <Popup><b>{r.n}</b> ({data.group.name})<br />{r.a}<br />inspection: {r.sf}</Popup>
             </CircleMarker>
           ))}

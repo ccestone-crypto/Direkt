@@ -19,5 +19,6 @@
 .map-side { overflow: auto; padding: 1rem; background: var(--surface); border-right: 1px solid var(--line); }
 .map-side h1 { font-size: 1.5rem; }
 .layer { display: flex; align-items: center; gap: 0.5rem; padding: 0.35rem 0; font-size: 0.9375rem; }
-.swatch { width: 12px; height: 12px; border-radius: 50%; flex: none; border: 2px solid #fff; box-shadow: 0 0 0 1px var(--line); }
+.swatch { width: 12px; height: 12px; border-radius: 50%; flex: none; border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--line); }
+.map-main { position: relative; min-width: 0; }
 @media (max-width: 800px) { .map-shell { grid-template-columns: 1fr; height: auto; } .map-side { border-right: 0; border-bottom: 1px solid var(--line); } .map-main { height: 70vh; } }

@@ -338,7 +338,7 @@ var DEFAULTS = {
   geometry: true,
   osrmUrl: DEFAULT_OSRM_URL
 };
-var ROUTE_COLORS = ["#2563eb", "#dc2626", "#059669", "#d97706", "#7c3aed", "#db2777", "#0891b2", "#4d7c0f"];
+var ROUTE_COLORS = ["#6a4fd1", "#0b8793", "#c23a7a", "#9a6a2c", "#4a5fd8", "#5f8a1c", "#b3452c", "#2f7f6f"];
 async function planRoutes(input, options = {}) {
   const opts = { ...DEFAULTS, ...stripUndefined(options) };
   const model = buildModel(input, opts);
@@ -1372,9 +1372,9 @@ function csvCell(v) {
 
 // lib/dispatch.ts
 var PIN_STYLES = {
-  restaurant: { color: "#ea580c", label: "Donor (restaurant or store)", glyph: "D" },
-  receiver: { color: "#2563eb", label: "Receiver (meal program)", glyph: "M" },
-  pantry: { color: "#16a34a", label: "Pantry / food bank", glyph: "P" }
+  restaurant: { color: "#d9622b", label: "Donor (restaurant or store)", glyph: "D" },
+  receiver: { color: "#2f6bd6", label: "Receiver (meal program)", glyph: "M" },
+  pantry: { color: "#1f8f5a", label: "Pantry / food bank", glyph: "P" }
 };
 var PANTRY_NAME = /\b(pantry|pantries|food bank)\b/i;
 function pinKind(site) {

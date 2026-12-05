@@ -78,7 +78,9 @@ const DEFAULTS: Required<Omit<RoutingOptions, "matrix" | "offline" | "traffic" |
 };
 type Opts = typeof DEFAULTS & { matrix?: Matrix; offline?: boolean; traffic?: TrafficRequest; osrmMaxTableSize?: number };
 
-const ROUTE_COLORS = ["#2563eb", "#dc2626", "#059669", "#d97706", "#7c3aed", "#db2777", "#0891b2", "#4d7c0f"];
+// Route lines: distinct from the pin colors (orange donors, blue receivers, green pantries)
+// and from each other, readable on both the light and dark basemaps.
+const ROUTE_COLORS = ["#6a4fd1", "#0b8793", "#c23a7a", "#9a6a2c", "#4a5fd8", "#5f8a1c", "#b3452c", "#2f7f6f"];
 
 // ---------- public API ----------
 

@@ -19,3 +19,4 @@ export {
   sb1383Csv,
   sb1383Monthly,
 } from "../../lib/records.ts";
+export { REQUIREMENTS } from "../../lib/onboarding.ts";

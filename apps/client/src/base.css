@@ -11,7 +11,7 @@
   --ok: #2c6a4b;
   --warn: #9a6a00;
   --radius: 10px;
-  --font: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --font: "EB Garamond", "Times New Roman", Times, Georgia, serif;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {

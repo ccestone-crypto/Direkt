@@ -1,0 +1,20 @@
+// Someone registered interest from the public sign-up form. Browsers can't read or write it:
+// the direkt-interest function creates rows as service role, and staff read them in the Base44 dashboard.
+{
+  "name": "InterestRegistration",
+  "type": "object",
+  "properties": {
+    "reference": { "type": "string", "description": "Shown to the applicant, e.g. INT-7K3P2Q" },
+    "party": { "type": "string", "enum": ["restaurant", "food_program", "driver", "volunteer", "carrier"] },
+    "entity_name": { "type": "string", "description": "Business, organization or person registering" },
+    "contact_name": { "type": "string" },
+    "contact_email": { "type": "string" },
+    "contact_phone": { "type": "string" },
+    "fields": { "type": "object", "description": "Answers to the party's sign-up fields (lib/onboarding.ts REQUIREMENTS)" },
+    "documents": { "type": "array", "description": "[{ key, label, file_uri | signedBy, fileName, size, expiresOn }] Private files; open with a signed URL" },
+    "status": { "type": "string", "enum": ["new", "contacted", "onboarding", "closed"], "default": "new" },
+    "submitted_at": { "type": "string" }
+  },
+  "required": ["reference", "party", "entity_name", "contact_name", "contact_email"],
+  "rls": { "read": false, "write": false }
+}

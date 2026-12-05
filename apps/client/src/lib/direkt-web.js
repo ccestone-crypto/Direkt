@@ -497,7 +497,7 @@ var DEFAULTS2 = {
   geometry: true,
   osrmUrl: DEFAULT_OSRM_URL
 };
-var ROUTE_COLORS = ["#2563eb", "#dc2626", "#059669", "#d97706", "#7c3aed", "#db2777", "#0891b2", "#4d7c0f"];
+var ROUTE_COLORS = ["#6a4fd1", "#0b8793", "#c23a7a", "#9a6a2c", "#4a5fd8", "#5f8a1c", "#b3452c", "#2f7f6f"];
 function solveRoutes(input, matrix, options = {}) {
   const opts = { ...DEFAULTS2, ...stripUndefined(options), geometry: false };
   const model = buildModel(input, opts);
@@ -1034,9 +1034,9 @@ function stripUndefined(o) {
 
 // lib/dispatch.ts
 var PIN_STYLES = {
-  restaurant: { color: "#ea580c", label: "Donor (restaurant or store)", glyph: "D" },
-  receiver: { color: "#2563eb", label: "Receiver (meal program)", glyph: "M" },
-  pantry: { color: "#16a34a", label: "Pantry / food bank", glyph: "P" }
+  restaurant: { color: "#d9622b", label: "Donor (restaurant or store)", glyph: "D" },
+  receiver: { color: "#2f6bd6", label: "Receiver (meal program)", glyph: "M" },
+  pantry: { color: "#1f8f5a", label: "Pantry / food bank", glyph: "P" }
 };
 var PANTRY_NAME = /\b(pantry|pantries|food bank)\b/i;
 function pinKind(site) {
@@ -1447,9 +1447,107 @@ function form8283Csv(rows) {
     rows.map((r) => [r.donationId, r.doneeName, r.doneeAddress, r.doneeEin ?? "", r.description, r.date, r.dateAcquired, r.howAcquired, r.basis, r.deduction, r.fmv, r.reduction, r.fmvMethod, r.excessOverBasis])
   );
 }
+
+// lib/onboarding.ts
+var REQUIREMENTS = {
+  restaurant: {
+    party: "restaurant",
+    title: "Restaurant or food business",
+    summary: "Donate surplus food and get audit-ready records for the enhanced deduction.",
+    fields: [
+      { key: "legalName", label: "Legal business name", required: true, kind: "text" },
+      { key: "dba", label: "Doing business as (name on the door)", required: false, kind: "text" },
+      { key: "address", label: "Location address (San Francisco)", required: true, kind: "address" },
+      { key: "ein", label: "EIN", required: true, kind: "ein", help: "Format 12-3456789. The deduction belongs to this taxpayer." },
+      { key: "entityType", label: "Entity type", required: true, kind: "select", options: ["c_corp", "s_corp", "partnership", "sole_prop"] },
+      { key: "contactEmail", label: "Contact email", required: true, kind: "email" },
+      { key: "taxableIncome", label: "Estimated taxable income this year (for the 15% limit)", required: false, kind: "number", help: "Can be added later by your accountant." }
+    ],
+    docs: [
+      { key: "business_registration", label: "SF Business Registration Certificate", why: "Confirms the business and matches it to the city's registry.", required: true, expires: true },
+      { key: "health_permit", label: "SF DPH health permit", why: "Required to donate prepared food; we also check recent inspection results.", required: true, expires: true },
+      { key: "donor_agreement", label: "Food donation agreement (SB 1383)", why: "California requires a written agreement between large food generators and food recovery organizations.", required: true, expires: false, signInApp: true }
+    ]
+  },
+  food_program: {
+    party: "food_program",
+    title: "Food bank, pantry, shelter or meal program",
+    summary: "Receive donations that match what you can accept, with advance notice.",
+    fields: [
+      { key: "legalName", label: "Organization legal name", required: true, kind: "text" },
+      { key: "address", label: "Receiving address (San Francisco)", required: true, kind: "address" },
+      { key: "ein", label: "EIN", required: true, kind: "ein" },
+      { key: "programType", label: "Program type", required: true, kind: "select", options: ["meal_program", "shelter", "pantry", "food_bank"] },
+      { key: "accepts", label: "Food you can accept", required: true, kind: "multiselect", options: ["hot", "cold", "frozen", "ambient"] },
+      { key: "coldStorage", label: "Refrigerated storage on site", required: true, kind: "boolean" },
+      { key: "receivingHours", label: "Receiving hours", required: true, kind: "hours" },
+      { key: "contactEmail", label: "Contact email", required: true, kind: "email" }
+    ],
+    docs: [
+      { key: "irs_determination", label: "IRS 501(c)(3) determination letter", why: "The enhanced deduction (IRC \xA7170(e)(3)) only applies to gifts to qualifying charities that use the food to care for people in need. HQ also checks the EIN in the IRS Tax Exempt Organization Search.", required: true, expires: false },
+      { key: "food_safety", label: "Food safety permit or food handler certificate", why: "Shows the site can store and serve donated food safely.", required: true, expires: true },
+      { key: "recipient_agreement", label: "Food recovery agreement (SB 1383)", why: "The written agreement donors need for SB 1383, and the use-of-property statement for the donor's tax record.", required: true, expires: false, signInApp: true }
+    ]
+  },
+  driver: {
+    party: "driver",
+    title: "Paid driver",
+    summary: "Earn money moving food from restaurants to food programs, sized to your trunk.",
+    fields: [
+      { key: "fullName", label: "Full name", required: true, kind: "text" },
+      { key: "dateOfBirth", label: "Date of birth", required: true, kind: "date", help: "You must be at least 18." },
+      { key: "phone", label: "Mobile phone", required: true, kind: "phone" },
+      { key: "vehicle", label: "Vehicle (year, make, model)", required: true, kind: "text" },
+      { key: "trunkCuFt", label: "Trunk space (cu ft)", required: true, kind: "number" },
+      { key: "equipment", label: "Equipment", required: false, kind: "multiselect", options: ["insulated_bags", "cooler", "refrigerated"] }
+    ],
+    docs: [
+      { key: "drivers_license", label: "Driver's license (front)", why: "Confirms you can legally drive.", required: true, expires: true },
+      { key: "auto_insurance", label: "Proof of auto insurance", why: "Required for every trip.", required: true, expires: true },
+      { key: "background_check", label: "Background check", why: "Run by a screening provider after you consent. We only see the result.", required: true, expires: false, external: true },
+      { key: "payout_account", label: "Payout account", why: "Set up with the payments provider. Direkt never sees your bank details.", required: true, expires: false, external: true }
+    ]
+  },
+  volunteer: {
+    party: "volunteer",
+    title: "Student volunteer driver",
+    summary: "Log verified service hours by driving donations for food programs.",
+    fields: [
+      { key: "fullName", label: "Full name", required: true, kind: "text" },
+      { key: "dateOfBirth", label: "Date of birth", required: true, kind: "date", help: "You must be at least 18 to drive." },
+      { key: "school", label: "School", required: true, kind: "text" },
+      { key: "studentId", label: "Student ID (for your hours log)", required: false, kind: "text" },
+      { key: "email", label: "Email", required: true, kind: "email" },
+      { key: "trunkCuFt", label: "Trunk space (cu ft)", required: true, kind: "number" },
+      { key: "equipment", label: "Equipment", required: false, kind: "multiselect", options: ["insulated_bags", "cooler"] }
+    ],
+    docs: [
+      { key: "drivers_license", label: "Driver's license (front)", why: "Confirms you can legally drive.", required: true, expires: true },
+      { key: "auto_insurance", label: "Proof of auto insurance", why: "Required for every trip.", required: true, expires: true },
+      { key: "volunteer_waiver", label: "Volunteer liability waiver", why: "Covers you and the food programs while you volunteer.", required: true, expires: false, signInApp: true }
+    ]
+  },
+  carrier: {
+    party: "carrier",
+    title: "Food rescue or refrigerated carrier",
+    summary: "Take larger and refrigerated loads, and get manifests for your drivers.",
+    fields: [
+      { key: "legalName", label: "Company legal name", required: true, kind: "text" },
+      { key: "ein", label: "EIN", required: true, kind: "ein" },
+      { key: "contactEmail", label: "Dispatch contact email", required: true, kind: "email" },
+      { key: "fleet", label: "Vehicles (count, refrigerated count)", required: true, kind: "text" }
+    ],
+    docs: [
+      { key: "insurance_coi", label: "Certificate of insurance (commercial auto)", why: "Covers your vehicles and drivers on Direkt routes.", required: true, expires: true },
+      { key: "carrier_agreement", label: "Carrier services agreement", why: "Terms for routes, manifests and food-safety handling.", required: true, expires: false, signInApp: true },
+      { key: "reefer_logs", label: "Sample refrigeration temperature log", why: "Shows cold loads stay at 41\xB0F or below.", required: false, expires: false }
+    ]
+  }
+};
 export {
   CATEGORIES,
   DEDUCTION_DISCLAIMER,
+  REQUIREMENTS,
   buildAllRecords,
   buildDispatchView,
   channelOf,

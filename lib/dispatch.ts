@@ -8,9 +8,9 @@ import type { PlannedRoute, RoutePlan, Site, Temp, UnassignedJob } from "./types
 export type PinKind = "restaurant" | "receiver" | "pantry";
 
 export const PIN_STYLES: Record<PinKind, { color: string; label: string; glyph: string }> = {
-  restaurant: { color: "#ea580c", label: "Donor (restaurant or store)", glyph: "D" },
-  receiver: { color: "#2563eb", label: "Receiver (meal program)", glyph: "M" },
-  pantry: { color: "#16a34a", label: "Pantry / food bank", glyph: "P" },
+  restaurant: { color: "#d9622b", label: "Donor (restaurant or store)", glyph: "D" },
+  receiver: { color: "#2f6bd6", label: "Receiver (meal program)", glyph: "M" },
+  pantry: { color: "#1f8f5a", label: "Pantry / food bank", glyph: "P" },
 };
 
 /** A site as the map sees it. `receiverType` lets data say outright that a receiver is a pantry. */
