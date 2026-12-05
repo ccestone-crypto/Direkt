@@ -69,6 +69,28 @@ export default async function RecordPage({ params }: { params: Promise<{ id: str
           <dt>Delivered</dt><dd>{time(r.deliveredAt)}{r.temperatures.dropoffF != null && ` · food at ${r.temperatures.dropoffF}°F`}</dd>
           <dt>Total weight</dt><dd>{lbs(r.totals.pounds)}</dd>
         </dl>
+        {r.proof ? (
+          <>
+            <h3 className="sub-head">
+              Chain of custody: order {r.proof.orderNumber}{" "}
+              <span className={r.proof.complete ? "badge ok" : "badge warn"}>{r.proof.complete ? "Verified" : "Incomplete"}</span>
+            </h3>
+            <ol className="custody">
+              {r.proof.events.map((e) => (
+                <li key={`${e.type}-${e.at}`}>
+                  <strong>{time(e.at)}</strong> {e.label}
+                  {e.note ? <span className="muted small"> ({e.note})</span> : null}
+                </li>
+              ))}
+            </ol>
+            <p className="muted small">
+              Verified means the restaurant confirmed the driver&rsquo;s one-time pickup code and the driver entered the receiver&rsquo;s one-time
+              delivery PIN. The codes themselves are never stored on the record.
+            </p>
+          </>
+        ) : (
+          <p className="muted small">No delivery-app order trail for this donation (logged before the handoff system).</p>
+        )}
 
         <h2>Items</h2>
         <div className="doc-table-wrap">

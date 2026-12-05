@@ -107,7 +107,10 @@
 .bar-row:hover, .bar-row:focus-within { background: #f3f5f5; }
 .bar-label { font-size: 0.875rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar-track { height: 18px; position: relative; border-left: 1px solid #aab5b8; }
-.bar-fill { height: 100%; background: var(--herb); border-radius: 0 4px 4px 0; min-width: 2px; }
+.bar-fill { height: 100%; background: var(--herb); border-radius: 0 4px 4px 0; min-width: 2px; position: relative; }
+/* p10–p90 band behind the p50 bar */
+.bar-range { position: absolute; top: 4px; bottom: 4px; background: var(--herb); opacity: 0.25; border-radius: 3px; }
+.range-line { margin: -0.25rem 0 0.5rem; font-size: 1.05rem; }
 .bar-value { text-align: right; font-weight: 700; font-size: 0.875rem; }
 .bar-tip {
   position: absolute;
@@ -146,12 +149,19 @@ details.table-view summary { cursor: pointer; font-weight: 600; color: var(--her
   .doc-table tr { break-inside: avoid; }
   .demo-banner { border-width: 3px; }
   a { color: inherit; text-decoration: none; }
-  .bar-fill { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .bar-fill, .bar-range { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
 
 .site-header nav { display: flex; flex-wrap: wrap; gap: 1.25rem; }
 
 .doc-table .nowrap { white-space: nowrap; }
+
+.sub-head { font-size: 0.95rem; margin: 1rem 0 0.4rem; }
+.badge { display: inline-block; font-size: 0.75rem; padding: 0.05rem 0.45rem; border-radius: 999px; vertical-align: middle; }
+.badge.ok { background: #e3f1e6; color: #1f5e2e; }
+.badge.warn { background: #fdeee0; color: #8a4512; }
+.custody { margin: 0.25rem 0 0.5rem 1.1rem; padding: 0; font-size: 0.875rem; }
+.custody li { margin: 0.15rem 0; }
 
 /* Account switch on /record and /cfo */
 .account-switch {

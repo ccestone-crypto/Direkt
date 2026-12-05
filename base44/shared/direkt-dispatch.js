@@ -328,6 +328,7 @@ function zeroDiagonal(g) {
 var DEFAULTS = {
   pickupServiceMinutes: 10,
   dropoffServiceMinutes: 10,
+  extraBatchServiceMinutes: 3,
   trafficFactor: 1.2,
   returnToStart: false,
   unassignedPenalty: 500,
@@ -419,12 +420,12 @@ function buildModel(input, opts) {
     const pw = [parseTime(job.pickupWindow.start), parseTime(job.pickupWindow.end)];
     const dw = [parseTime(job.dropoffWindow.start), parseTime(job.dropoffWindow.end)];
     if (pw[1] < pw[0] || dw[1] < dw[0]) throw new Error(`Job ${job.id}: window ends before it starts`);
-    nodes.push({ kind: "pickup", coord: addCoord(p), open: pw[0], close: pw[1], service: opts.pickupServiceMinutes, job: k, site: p });
-    nodes.push({ kind: "dropoff", coord: addCoord(d), open: dw[0], close: dw[1], service: opts.dropoffServiceMinutes, job: k, site: d });
+    nodes.push({ kind: "pickup", coord: addCoord(p), open: pw[0], close: pw[1], service: job.pickupServiceMinutes ?? opts.pickupServiceMinutes, job: k, site: p });
+    nodes.push({ kind: "dropoff", coord: addCoord(d), open: dw[0], close: dw[1], service: job.dropoffServiceMinutes ?? opts.dropoffServiceMinutes, job: k, site: d });
   });
   const compat = input.jobs.map(
     (job) => input.vehicles.map(
-      (v) => job.lbs <= v.capacityLbs && (job.cuFt == null || v.capacityCuFt == null || job.cuFt <= v.capacityCuFt) && (job.temp !== "cold" || v.canCarry.cold) && (job.temp !== "hot" || v.canCarry.hot) && (job.temp === "ambient" || v.tempCapacityLbs?.[job.temp] == null || job.lbs <= v.tempCapacityLbs[job.temp]) && (!v.allowedDropoffSiteIds || v.allowedDropoffSiteIds.includes(job.dropoffSiteId))
+      (v) => job.lbs <= v.capacityLbs && (job.cuFt == null || v.capacityCuFt == null || job.cuFt <= v.capacityCuFt) && (job.temp !== "cold" || v.canCarry.cold) && (job.temp !== "hot" || v.canCarry.hot) && (job.temp === "ambient" || v.tempCapacityLbs?.[job.temp] == null || job.lbs <= v.tempCapacityLbs[job.temp]) && (!v.allowedDropoffSiteIds || v.allowedDropoffSiteIds.includes(job.dropoffSiteId)) && (!job.vehicleIds || job.vehicleIds.includes(v.id))
     )
   );
   return {
@@ -524,7 +525,8 @@ var Solver = class {
     const m = this.m;
     const N = this.N;
     const veh = m.input.vehicles[v];
-    if (veh.maxStops != null && seq.length > veh.maxStops) return Infinity;
+    const maxStops = veh.maxStops ?? Infinity;
+    let physical = 0;
     const hotCap = veh.tempCapacityLbs?.hot ?? Infinity;
     const coldCap = veh.tempCapacityLbs?.cold ?? Infinity;
     let hot = 0;
@@ -542,6 +544,9 @@ var Solver = class {
     let pos = v;
     for (const node of seq) {
       const nd = m.nodes[node];
+      const sameVisit = pos !== v && m.nodes[pos].coord === nd.coord;
+      if (!sameVisit && ++physical > maxStops) return Infinity;
+      const service = sameVisit ? Math.min(nd.service, this.opts.extraBatchServiceMinutes) : nd.service;
       const tt = this.tt(pos, node, t);
       if (!(tt < Infinity)) return Infinity;
       t += tt;
@@ -560,7 +565,7 @@ var Solver = class {
         if (job.temp === "cold" && (cold += job.lbs) > coldCap) return Infinity;
         if (load > peak) peak = load;
         this.pickStamp[nd.job] = stamp;
-        this.pickDepart[nd.job] = t + nd.service;
+        this.pickDepart[nd.job] = t + service;
       } else {
         if (this.pickStamp[nd.job] !== stamp) return Infinity;
         if (t - this.pickDepart[nd.job] > m.maxRide[nd.job]) return Infinity;
@@ -569,8 +574,8 @@ var Solver = class {
         if (job.temp === "hot") hot -= job.lbs;
         if (job.temp === "cold") cold -= job.lbs;
       }
-      out?.stops.push({ node, arrive, start: t, depart: t + nd.service, load });
-      t += nd.service;
+      out?.stops.push({ node, arrive, start: t, depart: t + service, load, sameVisit });
+      t += service;
       pos = node;
     }
     if (this.opts.returnToStart) {
@@ -579,7 +584,7 @@ var Solver = class {
     }
     if (t > m.shiftEnd[v]) return Infinity;
     const cost = veh.fixedCost + miles * veh.costPerMile + (t - t0) / 60 * veh.costPerHour;
-    if (out) Object.assign(out, { t0, end: t, miles, peak, cost });
+    if (out) Object.assign(out, { t0, end: t, miles, peak, cost, physical });
     return cost;
   }
   bestInsertion(s, k, r) {
@@ -792,7 +797,7 @@ function solve(model, matrix, opts) {
   best.routes.forEach((seq, v) => {
     if (seq.length === 0) return;
     const veh = model.input.vehicles[v];
-    const detail = { stops: [], t0: 0, end: 0, miles: 0, peak: 0, cost: 0 };
+    const detail = { stops: [], physical: 0, t0: 0, end: 0, miles: 0, peak: 0, cost: 0 };
     solver.run(v, seq, detail);
     const stops = detail.stops.map((st, i) => {
       const nd = model.nodes[st.node];
@@ -821,7 +826,8 @@ function solve(model, matrix, opts) {
         waitMinutes: Math.round(st.start - st.arrive),
         lbs: job.lbs,
         temp: job.temp,
-        loadAfterLbs: st.load
+        loadAfterLbs: st.load,
+        sameVisit: st.sameVisit
       };
     });
     routes.push({
@@ -837,6 +843,7 @@ function solve(model, matrix, opts) {
       totalMinutes: Math.round(detail.end - detail.t0),
       costUsd: round2(detail.cost),
       peakLoadLbs: detail.peak,
+      physicalStops: detail.physical,
       capacityLbs: veh.capacityLbs,
       capacityCuFt: veh.capacityCuFt
     });
@@ -868,7 +875,8 @@ function solve(model, matrix, opts) {
       miles: round1(routes.reduce((a, r) => a + r.totalMiles, 0)),
       vehicleMinutes: routes.reduce((a, r) => a + r.totalMinutes, 0),
       costUsd: round2(routes.reduce((a, r) => a + r.costUsd, 0)),
-      vehiclesUsed: routes.length
+      vehiclesUsed: routes.length,
+      physicalStops: routes.reduce((a, r) => a + r.physicalStops, 0)
     },
     solver: { iterations, ms, seed: opts.seed }
   };
@@ -1416,6 +1424,140 @@ function boundsOf(points) {
   return [[s, w], [n, e]];
 }
 
+// lib/stacking.ts
+async function proposeAddOn(state, trip, opts = {}) {
+  if (trip.status !== "active" || !trip.driverId) return null;
+  const driver = state.drivers.find((d) => d.id === trip.driverId);
+  const offer = state.offers.find((o) => o.id === trip.offerId);
+  if (!driver || !offer) return null;
+  const now2 = opts.now ?? (/* @__PURE__ */ new Date()).toISOString();
+  const tz = opts.timeZone ?? "America/Los_Angeles";
+  const nowHHMM = localHHMM(now2, tz);
+  const pending = trip.stops.filter((s) => s.status === "pending");
+  if (!pending.length) return null;
+  const done = trip.stops.filter((s) => s.status === "done");
+  const last = done[done.length - 1];
+  const here = opts.here ?? (last ? { lat: last.lat, lng: last.lng } : driver.home);
+  const live = new Set(state.offers.filter((o) => o.status === "offered" || o.status === "accepted").flatMap((o) => o.jobIds));
+  const radius = opts.radiusMiles ?? 2;
+  const routePts = [here, ...pending.map((s) => ({ lat: s.lat, lng: s.lng }))];
+  const sites = new Map(state.sites.map((s) => [s.id, s]));
+  const candidates = state.jobs.filter((j) => {
+    if (live.has(j.id)) return false;
+    const p = sites.get(j.pickupSiteId);
+    return p ? routePts.some((pt) => haversineMiles(pt, p) <= radius) : false;
+  });
+  if (!candidates.length) return null;
+  const hereSite = { id: `here-${trip.id}`, kind: "depot", name: "Current location", address: "Driver's current location", lat: here.lat, lng: here.lng };
+  const pickedUp = new Set(done.filter((s) => s.type === "pickup").map((s) => s.jobId));
+  const pickupAt = new Map(done.filter((s) => s.type === "pickup").map((s) => [s.jobId, s.completedAt]));
+  const committed = [...new Set(pending.map((s) => s.jobId))].map((jobId) => {
+    const orig = state.jobs.find((j) => j.id === jobId);
+    const drop = pending.find((s) => s.jobId === jobId && s.type === "dropoff");
+    const base2 = orig ?? {
+      id: jobId,
+      batchId: drop.batchId,
+      description: drop.description,
+      pickupSiteId: drop.siteId,
+      dropoffSiteId: drop.siteId,
+      lbs: drop.lbs,
+      temp: drop.temp,
+      pickupWindow: drop.window,
+      dropoffWindow: drop.window
+    };
+    const onBoard = pickedUp.has(jobId);
+    return {
+      ...base2,
+      vehicleIds: [driver.id],
+      priority: 100,
+      // never drop committed food to make room
+      ...onBoard ? {
+        pickupSiteId: hereSite.id,
+        pickupWindow: { start: nowHHMM, end: "47:59" },
+        pickupServiceMinutes: 0,
+        // Food-safety clock keeps running from the real pickup.
+        maxRideMinutes: base2.maxRideMinutes != null ? Math.max(0, base2.maxRideMinutes - minutesSince(pickupAt.get(jobId), now2)) : void 0
+      } : {}
+    };
+  });
+  const vehicle = { ...driverToVehicle(driver, state.rates), start: { label: "Current location", lat: here.lat, lng: here.lng }, shift: { start: nowHHMM, end: driver.availability.end } };
+  vehicle.maxStops = vehicle.maxStops != null ? vehicle.maxStops + 2 : void 0;
+  const used = new Set([...committed, ...candidates].flatMap((j) => [j.pickupSiteId, j.dropoffSiteId]));
+  const { now: _n, here: _h, radiusMiles: _r, ttlSeconds: _t, timeZone: _z, ...routing } = opts;
+  const plan = await planRoutes(
+    { sites: [hereSite, ...state.sites.filter((s) => used.has(s.id))], vehicles: [vehicle], jobs: [...committed, ...candidates] },
+    { ...routing, geometry: routing.geometry ?? false }
+  );
+  const route = plan.routes[0];
+  if (!route) return null;
+  const routed = new Set(route.stops.map((s) => s.jobId));
+  if (committed.some((j) => !routed.has(j.id))) return null;
+  const addedJobIds = candidates.filter((j) => routed.has(j.id)).map((j) => j.id);
+  if (!addedJobIds.length) return null;
+  const alone = await planRoutes(
+    { sites: [hereSite, ...state.sites.filter((s) => committed.some((j) => j.pickupSiteId === s.id || j.dropoffSiteId === s.id))], vehicles: [vehicle], jobs: committed },
+    { ...routing, geometry: false }
+  );
+  const base = alone.routes[0];
+  const extraMiles = round12(route.totalMiles - (base?.totalMiles ?? 0));
+  const extraMinutes = Math.round(route.totalMinutes - (base?.totalMinutes ?? 0));
+  const extraLbs = candidates.filter((j) => addedJobIds.includes(j.id)).reduce((a, j) => a + j.lbs, 0);
+  const extraPay = offer.volunteer ? null : addOnPay(route, base, state.rates, addedJobIds.length * 2);
+  return {
+    id: `addon-${trip.id}-${Date.parse(now2).toString(36)}`,
+    tripId: trip.id,
+    offerId: offer.id,
+    driverId: driver.id,
+    addedJobIds,
+    route: { ...route, stops: route.stops.filter((s) => s.siteId !== hereSite.id) },
+    extraMiles,
+    extraMinutes,
+    extraLbs,
+    extraPay,
+    extraHours: Math.round(Math.max(0, extraMinutes) / 60 * 100) / 100,
+    expiresAt: new Date(Date.parse(now2) + (opts.ttlSeconds ?? 60) * 1e3).toISOString()
+  };
+}
+function acceptAddOn(state, trip, addOn, now2 = (/* @__PURE__ */ new Date()).toISOString()) {
+  if (Date.parse(now2) > Date.parse(addOn.expiresAt)) throw new Error("Add-on offer expired");
+  if (addOn.tripId !== trip.id) throw new Error("Add-on is for a different trip");
+  const live = new Set(state.offers.filter((o) => o.id !== addOn.offerId && (o.status === "offered" || o.status === "accepted")).flatMap((o) => o.jobIds));
+  if (addOn.addedJobIds.some((j) => live.has(j))) throw new Error("A batch in this add-on was just taken by another driver");
+  const done = trip.stops.filter((s) => s.status === "done");
+  let seq = done.reduce((a, s) => Math.max(a, s.seq), 0);
+  const pending = addOn.route.stops.map((s) => ({ ...s, seq: ++seq, status: "pending", flags: [] }));
+  const newTrip = { ...trip, stops: [...done, ...pending] };
+  const offer = state.offers.find((o) => o.id === addOn.offerId);
+  const pay = offer.pay && addOn.extraPay != null ? { ...offer.pay, total: round23(offer.pay.total + addOn.extraPay), miles: round12(offer.pay.miles + addOn.extraMiles), minutes: offer.pay.minutes + addOn.extraMinutes, lbs: offer.pay.lbs + addOn.extraLbs } : offer.pay;
+  const updated = {
+    ...offer,
+    jobIds: [.../* @__PURE__ */ new Set([...offer.jobIds, ...addOn.addedJobIds])],
+    route: { ...offer.route, stops: [...offer.route.stops.filter((s) => done.some((d) => d.seq === s.seq)), ...addOn.route.stops] },
+    pay,
+    estHours: round23(offer.estHours + addOn.extraHours)
+  };
+  return {
+    state: { ...state, offers: state.offers.map((o) => o.id === offer.id ? updated : o), unassigned: state.unassigned.filter((u) => !addOn.addedJobIds.includes(u.jobId)) },
+    trip: { ...newTrip, pay },
+    offer: updated
+  };
+}
+function addOnPay(withAdd, alone, rates, addedStops) {
+  const a = quotePay(withAdd, { ...rates, minimumPerTrip: 0 });
+  const b = alone ? quotePay(alone, { ...rates, minimumPerTrip: 0 }).total : 0;
+  const floor = rates.perStop * addedStops + rates.perLb * (a.lbs - (alone ? quotePay(alone, rates).lbs : 0));
+  return round23(Math.max(a.total - b, floor));
+}
+function minutesSince(iso2, now2) {
+  return iso2 ? Math.max(0, (Date.parse(now2) - Date.parse(iso2)) / 6e4) : 0;
+}
+function localHHMM(iso2, timeZone) {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(iso2));
+  return `${parts.find((p) => p.type === "hour").value}:${parts.find((p) => p.type === "minute").value}`;
+}
+var round12 = (x) => Math.round(x * 10) / 10;
+var round23 = (x) => Math.round(x * 100) / 100;
+
 // lib/orders.ts
 var ARRIVAL_RADIUS_MILES = 0.15;
 var MAX_CODE_ATTEMPTS = 5;
@@ -1727,8 +1869,10 @@ function buildModel2(ctx, horizonFrom, horizonTo) {
   for (const [loc, list] of byLoc) {
     for (const a of list) {
       const total = sum(a.lbs);
-      const base = baselineTotal(m, loc, a.date);
-      if (base == null || base <= 0 || total <= 0) continue;
+      if (total <= 0) continue;
+      const b = baseline(m, loc, a.date);
+      const base = b ? sum(b.amount) : 0;
+      if (!b || base <= 0) continue;
       const keys = dayKeys(m, loc, a.date);
       const lr = Math.log(total / base);
       if (keys.length === 0) {
@@ -1749,7 +1893,7 @@ function buildModel2(ctx, horizonFrom, horizonTo) {
   }
   if (resid.length >= 5) {
     const mean = resid.reduce((a, b) => a + b, 0) / resid.length;
-    m.sigma = Math.max(0.1, Math.sqrt(resid.reduce((a, b) => a + (b - mean) ** 2, 0) / (resid.length - 1)));
+    m.sigma = Math.min(1.2, Math.max(0.1, Math.sqrt(resid.reduce((a, b) => a + (b - mean) ** 2, 0) / (resid.length - 1))));
   }
   return m;
 }
@@ -1765,46 +1909,64 @@ function effectMultiplier(m, key, loc) {
 function baseline(m, loc, date) {
   const list = (m.byLoc.get(loc) ?? []).filter((a) => a.date < date && dayKeys(m, loc, a.date).length === 0);
   if (list.length === 0) return null;
+  const anchor = list[list.length - 1].date < date ? addDays(list[list.length - 1].date, 1) : date;
   const wd = weekdayIndex(date);
-  const lookback = addDays(date, -7 * (m.ctx.lookbackWeeks ?? 8));
+  const lookback = addDays(anchor, -7 * (m.ctx.lookbackWeeks ?? 8));
+  const recent = list.filter((a) => a.date >= addDays(anchor, -7 * 12));
   const same = list.filter((a) => weekdayIndex(a.date) === wd && a.date >= lookback).reverse();
-  const pool = same.length >= 2 ? same : list.filter((a) => a.date >= addDays(date, -7 * 12)).reverse();
+  const pool = same.length >= 3 ? same : [...recent].reverse();
   if (pool.length === 0) return null;
+  const pAll = recent.length ? recent.filter((a) => sum(a.lbs) > 0).length / recent.length : 0;
+  let w1 = 0;
+  let wsum = 0;
   const lbs = zero();
   const usd = zero();
-  let wsum = 0;
+  let wPos = 0;
   pool.forEach((a, i) => {
     const w = 0.85 ** i;
     wsum += w;
+    if (sum(a.lbs) <= 0) return;
+    w1 += w;
+    wPos += w;
     for (const t of TEMPS) {
       lbs[t] += w * a.lbs[t];
       usd[t] += w * a.deductionUsd[t];
     }
   });
+  const p = (w1 + 2 * pAll) / (wsum + 2);
+  if (wPos === 0) {
+    recent.filter((a) => sum(a.lbs) > 0).forEach((a) => {
+      wPos += 1;
+      for (const t of TEMPS) {
+        lbs[t] += a.lbs[t];
+        usd[t] += a.deductionUsd[t];
+      }
+    });
+  }
+  const amount = zero();
   const usdPerLb = zero();
   for (const t of TEMPS) {
     usdPerLb[t] = lbs[t] > 0 ? usd[t] / lbs[t] : 0;
-    lbs[t] /= wsum;
+    amount[t] = wPos > 0 ? lbs[t] / wPos : 0;
   }
-  return { lbs, usdPerLb, days: pool.length };
-}
-function baselineTotal(m, loc, date) {
-  const b = baseline(m, loc, date);
-  return b ? sum(b.lbs) : null;
+  return { p: wPos > 0 ? p : 0, amount, usdPerLb, days: pool.length };
 }
 var Z90 = 1.2816;
 function forecastLocation(ctx, locationId, date, model) {
   const m = model ?? buildModel2(ctx, date, date);
   const b = baseline(m, locationId, date);
   const empty = { p10: 0, p50: 0, p90: 0 };
+  const none = { mean: 0, sd: 0 };
   if (!b) {
     return {
       locationId,
       date,
       status: "insufficient_history",
+      donateProbability: 0,
       lbs: { ambient: empty, hot: empty, cold: empty },
       totalLbs: empty,
       deductionUsd: empty,
+      expected: { lbs: { ambient: none, hot: none, cold: none }, totalLbs: none, deductionUsd: none },
       factors: [],
       historyDays: 0
     };
@@ -1816,26 +1978,86 @@ function forecastLocation(ctx, locationId, date, model) {
   });
   const mult = factors.reduce((a, f) => a * f.multiplier, 1);
   const sigma = Math.sqrt(m.sigma ** 2 + factors.filter((f) => f.basis === "prior").length * 0.2 ** 2);
-  const lo = Math.exp(-Z90 * sigma);
-  const hi = Math.exp(Z90 * sigma);
+  const amt = TEMPS.reduce((a, t) => a + b.amount[t] * mult, 0);
+  const usdAmt = TEMPS.reduce((a, t) => a + b.amount[t] * mult * b.usdPerLb[t], 0);
+  const p = b.p;
+  const q = (x) => mixtureQuantile(x, p, amt, sigma);
+  const tot = { p10: round13(q(0.1)), p50: round13(q(0.5)), p90: round13(q(0.9)) };
+  const scale = (r, k, round) => ({ p10: round(r.p10 * k), p50: round(r.p50 * k), p90: round(r.p90 * k) });
   const lbs = {};
-  let usd50 = 0;
+  const lbsM = {};
+  const totM = mixtureMoments(p, amt, sigma);
   for (const t of TEMPS) {
-    const p50 = b.lbs[t] * mult;
-    lbs[t] = { p10: round12(p50 * lo), p50: round12(p50), p90: round12(p50 * hi) };
-    usd50 += p50 * b.usdPerLb[t];
+    const share = amt > 0 ? b.amount[t] * mult / amt : 0;
+    lbs[t] = scale(tot, share, round13);
+    lbsM[t] = { mean: round13(totM.mean * share), sd: round13(totM.sd * share) };
   }
-  const tot = TEMPS.reduce((a, t) => a + b.lbs[t] * mult, 0);
+  const usdK = amt > 0 ? usdAmt / amt : 0;
   return {
     locationId,
     date,
     status: "ok",
+    donateProbability: round3(p),
     lbs,
-    totalLbs: { p10: round12(tot * lo), p50: round12(tot), p90: round12(tot * hi) },
-    deductionUsd: { p10: cents(usd50 * lo), p50: cents(usd50), p90: cents(usd50 * hi) },
+    totalLbs: tot,
+    deductionUsd: scale(tot, usdK, cents),
+    expected: {
+      lbs: lbsM,
+      totalLbs: { mean: round13(totM.mean), sd: round13(totM.sd) },
+      deductionUsd: { mean: cents(totM.mean * usdK), sd: cents(totM.sd * usdK) }
+    },
     factors,
     historyDays: b.days
   };
+}
+function aggregate(forecasts, pick = (f) => f.expected.deductionUsd) {
+  const ok = forecasts.filter((f) => f.status === "ok");
+  let mean = 0;
+  let nightVar = 0;
+  const byLoc = /* @__PURE__ */ new Map();
+  for (const f of ok) {
+    const m = pick(f);
+    mean += m.mean;
+    nightVar += m.sd ** 2;
+    const cv = m.mean > 0 ? m.sd / m.mean : 0;
+    const rel = cv / Math.sqrt(Math.max(1, f.historyDays));
+    const key = `${f.locationId}|${weekdayIndex(f.date)}`;
+    const l = byLoc.get(key) ?? { mean: 0, relErr: 0 };
+    l.mean += m.mean;
+    l.relErr = Math.max(l.relErr, rel);
+    byLoc.set(key, l);
+  }
+  let levelVar = 0;
+  for (const l of byLoc.values()) levelVar += (l.mean * l.relErr) ** 2;
+  const sd = Math.sqrt(nightVar + levelVar);
+  return { p10: cents(Math.max(0, mean - Z90 * sd)), p50: cents(mean), p90: cents(mean + Z90 * sd), mean: cents(mean), sd: cents(sd) };
+}
+function mixtureMoments(p, mean, sigma) {
+  const m2 = mean * mean * Math.exp(sigma * sigma);
+  const mu = p * mean;
+  return { mean: mu, sd: Math.sqrt(Math.max(0, p * m2 - mu * mu)) };
+}
+function mixtureQuantile(q, p, mean, sigma) {
+  if (p <= 0 || mean <= 0 || q <= 1 - p) return 0;
+  const qq = (q - (1 - p)) / p;
+  return Math.exp(Math.log(mean) - sigma * sigma / 2 + sigma * normInv(qq));
+}
+function normInv(p) {
+  const a = [-39.69683028665376, 220.9460984245205, -275.9285104469687, 138.357751867269, -30.66479806614716, 2.506628277459239];
+  const b = [-54.47609879822406, 161.5858368580409, -155.6989798598866, 66.80131188771972, -13.28068155288572];
+  const c = [-0.007784894002430293, -0.3223964580411365, -2.400758277161838, -2.549732539343734, 4.374664141464968, 2.938163982698783];
+  const d = [0.007784695709041462, 0.3224671290700398, 2.445134137142996, 3.754408661907416];
+  const pl = 0.02425;
+  if (p <= 0) return -Infinity;
+  if (p >= 1) return Infinity;
+  if (p < pl) {
+    const q2 = Math.sqrt(-2 * Math.log(p));
+    return (((((c[0] * q2 + c[1]) * q2 + c[2]) * q2 + c[3]) * q2 + c[4]) * q2 + c[5]) / ((((d[0] * q2 + d[1]) * q2 + d[2]) * q2 + d[3]) * q2 + 1);
+  }
+  if (p > 1 - pl) return -normInv(1 - p);
+  const q = p - 0.5;
+  const r = q * q;
+  return (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
 }
 function forecastRange(ctx, locationIds, dates) {
   const first = dates.reduce((a, d) => d < a ? d : a, dates[0]);
@@ -1869,10 +2091,8 @@ function capacityPlan(forecasts, opts = {}) {
   return [...byDate].sort(([x], [y]) => x.localeCompare(y)).map(([date, fs]) => {
     const lbs = {};
     for (const t of TEMPS) {
-      const p50 = fs.reduce((s, f) => s + f.lbs[t].p50, 0);
-      const up = Math.sqrt(fs.reduce((s, f) => s + (f.lbs[t].p90 - f.lbs[t].p50) ** 2, 0));
-      const down = Math.sqrt(fs.reduce((s, f) => s + (f.lbs[t].p50 - f.lbs[t].p10) ** 2, 0));
-      lbs[t] = { p10: round12(Math.max(0, p50 - down)), p50: round12(p50), p90: round12(p50 + up) };
+      const r = aggregate(fs, (f) => f.expected.lbs[t]);
+      lbs[t] = { p10: round13(r.p10), p50: round13(r.p50), p90: round13(r.p90) };
     }
     const coldInCoolers = lbs.cold.p90 <= a.coolerLbsPerDriver * a.maxCoolerDrivers;
     const coolerDrivers = coldInCoolers ? Math.ceil(lbs.cold.p90 / a.coolerLbsPerDriver) : 0;
@@ -1880,7 +2100,7 @@ function capacityPlan(forecasts, opts = {}) {
     const hotBagDrivers = Math.ceil(lbs.hot.p90 / a.hotBagLbsPerDriver);
     const carLbs = lbs.ambient.p90 + lbs.hot.p90 + (coldInCoolers ? lbs.cold.p90 : 0);
     const drivers = Math.max(coolerDrivers + hotBagDrivers, Math.ceil(carLbs / a.driverLoadLbs));
-    const expected = cents(fs.reduce((s, f) => s + f.deductionUsd.p50, 0));
+    const expected = aggregate(fs).mean;
     const totalP50 = lbs.ambient.p50 + lbs.hot.p50 + lbs.cold.p50;
     const booked = opts.booked?.[date];
     let atRisk = 0;
@@ -1894,11 +2114,8 @@ function capacityPlan(forecasts, opts = {}) {
 }
 function annualOutlook(profile, restOfYear) {
   const ok = restOfYear.filter((f) => f.status === "ok");
-  const r = {
-    p10: cents(ok.reduce((s, f) => s + f.deductionUsd.p10, 0)),
-    p50: cents(ok.reduce((s, f) => s + f.deductionUsd.p50, 0)),
-    p90: cents(ok.reduce((s, f) => s + f.deductionUsd.p90, 0))
-  };
+  const { p10, p50, p90 } = aggregate(ok);
+  const r = { p10, p50, p90 };
   const total = cents(profile.ytdDeductions + r.p50);
   const cap = applyEntityCap(total, profile.taxableIncome, { year: profile.taxYear, entityType: profile.entityType, carryforwards: profile.carryforwards });
   const headroom = cents(Math.max(0, cap.limit - cap.allowed));
@@ -1937,9 +2154,9 @@ function preventionHints(history, minLbs = 40, minWeeks = 4) {
     out.push({
       locationId,
       weekday: names[Number(wd)],
-      medianLbs: round12(med),
+      medianLbs: round13(med),
       weeks: v.length,
-      message: `${names[Number(wd)]}: a median of ${round12(med)} lbs left over across ${v.length} weeks. Consider prepping less; food not made saves more than its donation deduction.`
+      message: `${names[Number(wd)]}: a median of ${round13(med)} lbs left over across ${v.length} weeks. Consider prepping less; food not made saves more than its donation deduction.`
     });
   }
   return out.sort((a, b) => b.medianLbs - a.medianLbs);
@@ -1950,7 +2167,7 @@ function zero() {
 function sum(r) {
   return r.ambient + r.hot + r.cold;
 }
-var round12 = (x) => Math.round(x * 10) / 10;
+var round13 = (x) => Math.round(x * 10) / 10;
 var round3 = (x) => Math.round(x * 1e3) / 1e3;
 
 // lib/volunteer.ts
@@ -1987,8 +2204,8 @@ function volunteerLogFromTrip(trip, driver, now2 = (/* @__PURE__ */ new Date()).
     byReceiver.set(rcv.id, e);
     cursor = Math.max(cursor, done);
   }
-  const entries = [...byReceiver.values()].map((e) => ({ ...e, hours: round23(e.hours), lbsDelivered: round13(e.lbsDelivered) }));
-  const total = round23(entries.reduce((a, e) => a + e.hours, 0));
+  const entries = [...byReceiver.values()].map((e) => ({ ...e, hours: round24(e.hours), lbsDelivered: round14(e.lbsDelivered) }));
+  const total = round24(entries.reduce((a, e) => a + e.hours, 0));
   if (total > MAX_SHIFT_HOURS) throw new Error(`A ${total}-hour shift is longer than ${MAX_SHIFT_HOURS} hours; check the stop times`);
   return {
     id: `vlog-${trip.id}`,
@@ -2012,7 +2229,7 @@ async function signOff(log, receiverSiteId, sig, now2 = (/* @__PURE__ */ new Dat
   if (log.signOffs.some((s) => s.receiverSiteId === receiverSiteId)) throw new Error("Already signed by this program");
   if (!sig.signerName?.trim()) throw new Error("Signer name is required");
   validateSignatureImage(sig.image);
-  const hours = round23(entries.reduce((a, e) => a + e.hours, 0));
+  const hours = round24(entries.reduce((a, e) => a + e.hours, 0));
   const so = {
     receiverSiteId,
     entryIds: entries.map((e) => e.id),
@@ -2024,7 +2241,7 @@ async function signOff(log, receiverSiteId, sig, now2 = (/* @__PURE__ */ new Dat
     fingerprint: await fingerprint(log, entries, sig.signerName.trim(), now2)
   };
   const signOffs = [...log.signOffs, so];
-  const signedHours = round23(signOffs.reduce((a, s) => a + s.hours, 0));
+  const signedHours = round24(signOffs.reduce((a, s) => a + s.hours, 0));
   const programs = new Set(log.entries.map((e) => e.receiverSiteId));
   return {
     ...log,
@@ -2047,10 +2264,10 @@ function volunteerHoursSummary(logs, driverId) {
   const mine = logs.filter((l) => l.driverId === driverId);
   return {
     shifts: mine.length,
-    totalHours: round23(mine.reduce((a, l) => a + l.totalHours, 0)),
-    verifiedHours: round23(mine.reduce((a, l) => a + l.signedHours, 0)),
-    pendingHours: round23(mine.reduce((a, l) => a + (l.totalHours - l.signedHours), 0)),
-    lbsDelivered: round13(mine.reduce((a, l) => a + l.entries.reduce((x, e) => x + e.lbsDelivered, 0), 0))
+    totalHours: round24(mine.reduce((a, l) => a + l.totalHours, 0)),
+    verifiedHours: round24(mine.reduce((a, l) => a + l.signedHours, 0)),
+    pendingHours: round24(mine.reduce((a, l) => a + (l.totalHours - l.signedHours), 0)),
+    lbsDelivered: round14(mine.reduce((a, l) => a + l.entries.reduce((x, e) => x + e.lbsDelivered, 0), 0))
   };
 }
 function volunteerLogFileName(log, ext) {
@@ -2147,10 +2364,22 @@ function csvCell2(v) {
   const s = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
-var round13 = (x) => Math.round(x * 10) / 10;
-var round23 = (x) => Math.round(x * 100) / 100;
+var round14 = (x) => Math.round(x * 10) / 10;
+var round24 = (x) => Math.round(x * 100) / 100;
 
 // lib/records.ts
+var PROOF_EVENTS = {
+  arrived_pickup: "Driver checked in at the restaurant",
+  handoff: "Restaurant verified the driver's pickup code and released the food",
+  loaded: "Driver confirmed loading",
+  arrived_dropoff: "Driver checked in at the receiver",
+  delivered: "Receiver's delivery PIN verified: food received"
+};
+function transferProof(order) {
+  const events = order.history.filter((e) => e.type in PROOF_EVENTS).map((e) => ({ type: e.type, label: PROOF_EVENTS[e.type], at: e.at, by: e.by, ...e.note ? { note: e.note } : {} }));
+  const has = (t) => events.some((e) => e.type === t);
+  return { orderNumber: order.orderNumber, complete: has("handoff") && has("delivered") && order.status === "delivered", events };
+}
 var DONEE_STATEMENT = [
   "Received the food described on this record on the date shown.",
   "No goods or services were provided in return for this contribution.",
@@ -2165,6 +2394,7 @@ var DONOR_CERTIFICATION = [
 var FMV_METHOD = "Menu price charged for the same item at or near the date of contribution (POS)";
 var FMV_METHOD_GROCERY = "Shelf price charged for the same item at or near the date of contribution (POS)";
 function buildDonationRecord(d, ctx) {
+  const order = d.order ?? (d.batchId ? ctx.orders?.find((o) => o.batchId === d.batchId) : void 0);
   const loc = ctx.locations.find((l) => l.id === d.locationId);
   const rcv = ctx.receivers.find((r) => r.id === d.receiverId);
   if (!loc) throw new Error(`Donation ${d.id}: unknown location ${d.locationId}`);
@@ -2205,6 +2435,7 @@ function buildDonationRecord(d, ctx) {
     temperatures: { pickupF: d.pickupTempF, dropoffF: d.dropoffTempF },
     acknowledgment: { receivedBy: d.receivedBy, acknowledgedAt: d.acknowledgedAt, statement: DONEE_STATEMENT },
     donorCertification: DONOR_CERTIFICATION,
+    proof: order ? transferProof(order) : null,
     disclaimer: DEDUCTION_DISCLAIMER
   };
 }
@@ -2441,6 +2672,13 @@ async function handle(body, ctx = {}) {
     }
     case "volunteerSummary":
       return volunteerHoursSummary(body.logs, body.driverId);
+    case "proposeAddOn":
+      return proposeAddOn(body.state, body.trip, { ...body.options ?? {}, here: body.here, now: body.now });
+    case "acceptAddOn": {
+      const res = acceptAddOn(body.state, body.trip, body.addOn, body.now);
+      const orders = ordersFromOffer(res.offer, body.now).filter((o) => body.addOn.addedJobIds.includes(o.jobId));
+      return { ...res, orders };
+    }
     case "createOrders":
       return ordersFromOffer(body.offer, body.now);
     case "cancelOrders":

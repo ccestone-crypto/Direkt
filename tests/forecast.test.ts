@@ -139,3 +139,39 @@ test("spikes show up from the calendar even with no history yet", () => {
   assert.deepEqual(spikes.map((s) => s.date), ["2026-12-24", "2026-12-31"]);
   assert.ok(spikes.every((s) => s.factors.every((f) => f.basis === "prior")));
 });
+
+// ---- intermittent donors (donate only some nights) ----
+import { aggregate } from "../lib/forecast.ts";
+function intermittent(): DailyActual[] {
+  const out: DailyActual[] = [];
+  let k = 0;
+  for (let d = "2026-09-01"; d <= "2026-11-30"; d = addDays(d, 1)) {
+    const wd = weekdayIndex(d);
+    // Donates every Friday and Saturday (~60 lbs), and about one other night in four (~20 lbs).
+    const on = wd === 5 || wd === 6 || (k++ % 4 === 0);
+    const lbs = on ? (wd >= 5 ? 60 : 20) : 0;
+    out.push({ locationId: "far", date: d, lbs: { ambient: lbs, hot: 0, cold: 0 }, deductionUsd: { ambient: lbs * 3, hot: 0, cold: 0 } });
+  }
+  return out;
+}
+
+test("intermittent donor: zero nights are real zeros, not a tiny nightly average", () => {
+  const ictx: ForecastContext = { history: intermittent(), locations: [FAR] };
+  const tue = forecastLocation(ictx, "far", "2026-12-08");
+  const sat = forecastLocation(ictx, "far", "2026-12-05");
+  assert.ok(tue.donateProbability < 0.5 && sat.donateProbability > 0.8, `${tue.donateProbability} ${sat.donateProbability}`);
+  assert.equal(tue.totalLbs.p10, 0); // most Tuesdays nothing
+  assert.ok(sat.totalLbs.p50 > 45 && sat.totalLbs.p50 < 75, `sat ${sat.totalLbs.p50}`);
+});
+
+test("a year ahead stays forecastable and the yearly range matches the run-rate", () => {
+  const ictx: ForecastContext = { history: intermittent(), locations: [FAR] };
+  const dates = Array.from({ length: 365 }, (_, i) => addDays("2026-12-01", i));
+  const fs = forecastRange(ictx, ["far"], dates);
+  assert.equal(fs.filter((f) => f.status !== "ok").length, 0);
+  const year = aggregate(fs);
+  const hist = intermittent().reduce((s, a) => s + a.deductionUsd.ambient, 0);
+  const runRate = (hist * 365) / 91;
+  assert.ok(Math.abs(year.p50 - runRate) / runRate < 0.15, `${year.p50} vs ${runRate}`);
+  assert.ok(year.p10 > runRate * 0.4 && year.p90 < runRate * 1.6, JSON.stringify(year)); // not a 10× fan
+});

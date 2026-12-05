@@ -181,6 +181,9 @@ export interface Job {
   dropoffWindow: TimeWindow; // when the receiver can accept it
   maxRideMinutes?: number; // max time in the vehicle (food safety)
   cuFt?: number; // volume, for trunk-space limits (omit to skip the volume check)
+  vehicleIds?: string[]; // only these vehicles may carry it (e.g. already committed to a driver's trip)
+  pickupServiceMinutes?: number; // overrides the plan default (0 for food already on board)
+  dropoffServiceMinutes?: number;
   priority?: number; // weights the penalty for leaving it unrouted (default 1)
 }
 
@@ -251,6 +254,8 @@ export interface PlannedStop {
   lbs: number;
   temp: Temp;
   loadAfterLbs: number;
+  /** Same address as the previous stop: handled on the same visit, no extra arrival. */
+  sameVisit: boolean;
 }
 
 export interface LineString {
@@ -271,6 +276,8 @@ export interface PlannedRoute {
   totalMinutes: number;
   costUsd: number;
   peakLoadLbs: number;
+  /** Distinct addresses visited (batches at one address count once). */
+  physicalStops: number;
   capacityLbs: number;
   capacityCuFt?: number;
   geometry?: LineString;
@@ -304,6 +311,7 @@ export interface RoutePlan {
     vehicleMinutes: number;
     costUsd: number;
     vehiclesUsed: number;
+    physicalStops: number;
   };
   solver: { iterations: number; ms: number; seed: number };
 }

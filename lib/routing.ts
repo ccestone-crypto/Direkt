@@ -33,6 +33,8 @@ import { fetchTrafficSlices, withTraffic, type TrafficProvider } from "./traffic
 export interface RoutingOptions {
   pickupServiceMinutes?: number; // time on site to load
   dropoffServiceMinutes?: number; // time on site to unload + sign receipt
+  /** Extra handling per additional batch at the same address on one visit (one arrival, one handoff). */
+  extraBatchServiceMinutes?: number;
   trafficFactor?: number; // OSRM durations are free-flow; pad for SF traffic (unused when `traffic` succeeds)
   returnToStart?: boolean; // closed routes (trucks) vs open routes (couriers)
   unassignedPenalty?: number; // $ cost of leaving a batch unrouted
@@ -64,6 +66,7 @@ export interface TrafficRequest {
 const DEFAULTS: Required<Omit<RoutingOptions, "matrix" | "offline" | "traffic" | "osrmMaxTableSize">> = {
   pickupServiceMinutes: 10,
   dropoffServiceMinutes: 10,
+  extraBatchServiceMinutes: 3,
   trafficFactor: 1.2,
   returnToStart: false,
   unassignedPenalty: 500,
@@ -219,8 +222,8 @@ function buildModel(input: RoutingInput, opts: Opts): Model {
     const pw = [parseTime(job.pickupWindow.start), parseTime(job.pickupWindow.end)];
     const dw = [parseTime(job.dropoffWindow.start), parseTime(job.dropoffWindow.end)];
     if (pw[1] < pw[0] || dw[1] < dw[0]) throw new Error(`Job ${job.id}: window ends before it starts`);
-    nodes.push({ kind: "pickup", coord: addCoord(p), open: pw[0], close: pw[1], service: opts.pickupServiceMinutes, job: k, site: p });
-    nodes.push({ kind: "dropoff", coord: addCoord(d), open: dw[0], close: dw[1], service: opts.dropoffServiceMinutes, job: k, site: d });
+    nodes.push({ kind: "pickup", coord: addCoord(p), open: pw[0], close: pw[1], service: job.pickupServiceMinutes ?? opts.pickupServiceMinutes, job: k, site: p });
+    nodes.push({ kind: "dropoff", coord: addCoord(d), open: dw[0], close: dw[1], service: job.dropoffServiceMinutes ?? opts.dropoffServiceMinutes, job: k, site: d });
   });
 
   const compat = input.jobs.map((job) =>
@@ -231,7 +234,8 @@ function buildModel(input: RoutingInput, opts: Opts): Model {
         (job.temp !== "cold" || v.canCarry.cold) &&
         (job.temp !== "hot" || v.canCarry.hot) &&
         (job.temp === "ambient" || v.tempCapacityLbs?.[job.temp] == null || job.lbs <= v.tempCapacityLbs[job.temp]!) &&
-        (!v.allowedDropoffSiteIds || v.allowedDropoffSiteIds.includes(job.dropoffSiteId)),
+        (!v.allowedDropoffSiteIds || v.allowedDropoffSiteIds.includes(job.dropoffSiteId)) &&
+        (!job.vehicleIds || job.vehicleIds.includes(v.id)),
     ),
   );
 
@@ -270,7 +274,8 @@ interface Insertion {
 }
 
 interface RunDetail {
-  stops: { node: number; arrive: number; start: number; depart: number; load: number }[];
+  stops: { node: number; arrive: number; start: number; depart: number; load: number; sameVisit: boolean }[];
+  physical: number;
   t0: number;
   end: number;
   miles: number;
@@ -365,7 +370,8 @@ class Solver {
     const m = this.m;
     const N = this.N;
     const veh = m.input.vehicles[v];
-    if (veh.maxStops != null && seq.length > veh.maxStops) return Infinity;
+    const maxStops = veh.maxStops ?? Infinity;
+    let physical = 0;
     const hotCap = veh.tempCapacityLbs?.hot ?? Infinity;
     const coldCap = veh.tempCapacityLbs?.cold ?? Infinity;
     let hot = 0;
@@ -384,6 +390,10 @@ class Solver {
     let pos = v;
     for (const node of seq) {
       const nd = m.nodes[node];
+      // Consecutive batches at the same address are one visit: one arrival, short extra handling each.
+      const sameVisit = pos !== v && m.nodes[pos].coord === nd.coord;
+      if (!sameVisit && ++physical > maxStops) return Infinity;
+      const service = sameVisit ? Math.min(nd.service, this.opts.extraBatchServiceMinutes) : nd.service;
       const tt = this.tt(pos, node, t);
       if (!(tt < Infinity)) return Infinity;
       t += tt;
@@ -402,7 +412,7 @@ class Solver {
         if (job.temp === "cold" && (cold += job.lbs) > coldCap) return Infinity;
         if (load > peak) peak = load;
         this.pickStamp[nd.job] = stamp;
-        this.pickDepart[nd.job] = t + nd.service;
+        this.pickDepart[nd.job] = t + service;
       } else {
         if (this.pickStamp[nd.job] !== stamp) return Infinity; // dropoff before pickup
         if (t - this.pickDepart[nd.job] > m.maxRide[nd.job]) return Infinity;
@@ -411,8 +421,8 @@ class Solver {
         if (job.temp === "hot") hot -= job.lbs;
         if (job.temp === "cold") cold -= job.lbs;
       }
-      out?.stops.push({ node, arrive, start: t, depart: t + nd.service, load });
-      t += nd.service;
+      out?.stops.push({ node, arrive, start: t, depart: t + service, load, sameVisit });
+      t += service;
       pos = node;
     }
     if (this.opts.returnToStart) {
@@ -421,7 +431,7 @@ class Solver {
     }
     if (t > m.shiftEnd[v]) return Infinity;
     const cost = veh.fixedCost + miles * veh.costPerMile + ((t - t0) / 60) * veh.costPerHour;
-    if (out) Object.assign(out, { t0, end: t, miles, peak, cost });
+    if (out) Object.assign(out, { t0, end: t, miles, peak, cost, physical });
     return cost;
   }
 
@@ -653,7 +663,7 @@ function solve(model: Model, matrix: Matrix, opts: Opts): RoutePlan {
   best.routes.forEach((seq, v) => {
     if (seq.length === 0) return;
     const veh = model.input.vehicles[v];
-    const detail: RunDetail = { stops: [], t0: 0, end: 0, miles: 0, peak: 0, cost: 0 };
+    const detail: RunDetail = { stops: [], physical: 0, t0: 0, end: 0, miles: 0, peak: 0, cost: 0 };
     solver.run(v, seq, detail);
     const stops: PlannedStop[] = detail.stops.map((st, i) => {
       const nd = model.nodes[st.node];
@@ -683,6 +693,7 @@ function solve(model: Model, matrix: Matrix, opts: Opts): RoutePlan {
         lbs: job.lbs,
         temp: job.temp,
         loadAfterLbs: st.load,
+        sameVisit: st.sameVisit,
       };
     });
     routes.push({
@@ -698,6 +709,7 @@ function solve(model: Model, matrix: Matrix, opts: Opts): RoutePlan {
       totalMinutes: Math.round(detail.end - detail.t0),
       costUsd: round2(detail.cost),
       peakLoadLbs: detail.peak,
+      physicalStops: detail.physical,
       capacityLbs: veh.capacityLbs,
       capacityCuFt: veh.capacityCuFt,
     });
@@ -736,6 +748,7 @@ function solve(model: Model, matrix: Matrix, opts: Opts): RoutePlan {
       vehicleMinutes: routes.reduce((a, r) => a + r.totalMinutes, 0),
       costUsd: round2(routes.reduce((a, r) => a + r.costUsd, 0)),
       vehiclesUsed: routes.length,
+      physicalStops: routes.reduce((a, r) => a + r.physicalStops, 0),
     },
     solver: { iterations, ms, seed: opts.seed },
   };

@@ -148,13 +148,16 @@ function buildModel(ctx: ForecastContext, horizonFrom: string, horizonTo: string
   for (const l of ctx.locations) if (l.lat != null && l.lng != null) coords.set(l.id, { lat: l.lat, lng: l.lng });
   const m: Model = { ctx, priors: { ...DEFAULT_PRIORS, ...(ctx.priors ?? {}) }, byLoc, coords, special, effects: new Map(), sigma: 0.35 };
 
-  // Learn: compare each special day to the baseline the model would have predicted.
+  // Learn: compare each special day's amount to the amount the model would have predicted.
+  // Only donation nights count here; whether a restaurant donates at all is the baseline's p.
   const resid: number[] = [];
   for (const [loc, list] of byLoc) {
     for (const a of list) {
       const total = sum(a.lbs);
-      const base = baselineTotal(m, loc, a.date);
-      if (base == null || base <= 0 || total <= 0) continue;
+      if (total <= 0) continue;
+      const b = baseline(m, loc, a.date);
+      const base = b ? sum(b.amount) : 0;
+      if (!b || base <= 0) continue;
       const keys = dayKeys(m, loc, a.date);
       const lr = Math.log(total / base);
       if (keys.length === 0) {
@@ -175,7 +178,7 @@ function buildModel(ctx: ForecastContext, horizonFrom: string, horizonTo: string
   }
   if (resid.length >= 5) {
     const mean = resid.reduce((a, b) => a + b, 0) / resid.length;
-    m.sigma = Math.max(0.1, Math.sqrt(resid.reduce((a, b) => a + (b - mean) ** 2, 0) / (resid.length - 1)));
+    m.sigma = Math.min(1.2, Math.max(0.1, Math.sqrt(resid.reduce((a, b) => a + (b - mean) ** 2, 0) / (resid.length - 1))));
   }
   return m;
 }
@@ -191,37 +194,67 @@ function effectMultiplier(m: Model, key: string, loc: string): { mult: number; n
   return { mult: Math.exp(locLog), n: e.pooled.n, source: "learned" };
 }
 
-/** Same-weekday, recency-weighted, special days excluded, using only data before `date`. */
-function baseline(m: Model, loc: string, date: string): { lbs: Record<Temp, number>; usdPerLb: Record<Temp, number>; days: number } | null {
+interface Baseline {
+  p: number; // chance this restaurant donates on a night like this
+  amount: Record<Temp, number>; // average lbs on nights it does donate
+  usdPerLb: Record<Temp, number>;
+  days: number;
+}
+
+/**
+ * Two parts, so restaurants that donate only some nights aren't averaged into
+ * "a little every night": p = share of comparable nights with a donation (same
+ * weekday, recency-weighted, shrunk toward the restaurant's overall rate), and
+ * amount = average lbs on the nights it donated. Special days are excluded.
+ * The lookback is measured from the end of the history, so dates far past the
+ * last record still use the most recent weeks.
+ */
+function baseline(m: Model, loc: string, date: string): Baseline | null {
   const list = (m.byLoc.get(loc) ?? []).filter((a) => a.date < date && dayKeys(m, loc, a.date).length === 0);
   if (list.length === 0) return null;
+  const anchor = list[list.length - 1].date < date ? addDays(list[list.length - 1].date, 1) : date;
   const wd = weekdayIndex(date);
-  const lookback = addDays(date, -7 * (m.ctx.lookbackWeeks ?? 8));
+  const lookback = addDays(anchor, -7 * (m.ctx.lookbackWeeks ?? 8));
+  const recent = list.filter((a) => a.date >= addDays(anchor, -7 * 12));
   const same = list.filter((a) => weekdayIndex(a.date) === wd && a.date >= lookback).reverse();
-  const pool = same.length >= 2 ? same : list.filter((a) => a.date >= addDays(date, -7 * 12)).reverse();
+  const pool = same.length >= 3 ? same : [...recent].reverse();
   if (pool.length === 0) return null;
+
+  const pAll = recent.length ? recent.filter((a) => sum(a.lbs) > 0).length / recent.length : 0;
+  let w1 = 0;
+  let wsum = 0;
   const lbs = zero();
   const usd = zero();
-  let wsum = 0;
+  let wPos = 0;
   pool.forEach((a, i) => {
     const w = 0.85 ** i;
     wsum += w;
+    if (sum(a.lbs) <= 0) return;
+    w1 += w;
+    wPos += w;
     for (const t of TEMPS) {
       lbs[t] += w * a.lbs[t];
       usd[t] += w * a.deductionUsd[t];
     }
   });
+  const p = (w1 + 2 * pAll) / (wsum + 2);
+  if (wPos === 0) {
+    // No donation in this weekday's window: borrow the amount from recent donation nights.
+    recent.filter((a) => sum(a.lbs) > 0).forEach((a) => {
+      wPos += 1;
+      for (const t of TEMPS) {
+        lbs[t] += a.lbs[t];
+        usd[t] += a.deductionUsd[t];
+      }
+    });
+  }
+  const amount = zero();
   const usdPerLb = zero();
   for (const t of TEMPS) {
     usdPerLb[t] = lbs[t] > 0 ? usd[t] / lbs[t] : 0;
-    lbs[t] /= wsum;
+    amount[t] = wPos > 0 ? lbs[t] / wPos : 0;
   }
-  return { lbs, usdPerLb, days: pool.length };
-}
-
-function baselineTotal(m: Model, loc: string, date: string): number | null {
-  const b = baseline(m, loc, date);
-  return b ? sum(b.lbs) : null;
+  return { p: wPos > 0 ? p : 0, amount, usdPerLb, days: pool.length };
 }
 
 // ---------- forecasts ----------
@@ -230,6 +263,12 @@ export interface Range {
   p10: number;
   p50: number;
   p90: number;
+}
+
+/** Mean and standard deviation, for adding nights and restaurants together. */
+export interface Moments {
+  mean: number;
+  sd: number;
 }
 
 export interface Factor {
@@ -244,9 +283,14 @@ export interface LocationForecast {
   locationId: string;
   date: string;
   status: "ok" | "insufficient_history";
+  /** Chance of any surplus that night. */
+  donateProbability: number;
+  /** One night's range. p10/p50 can be 0 for restaurants that donate only some nights. */
   lbs: Record<Temp, Range>;
   totalLbs: Range;
   deductionUsd: Range;
+  /** Use these (not p10/p90) to add nights or restaurants: see aggregate(). */
+  expected: { lbs: Record<Temp, Moments>; totalLbs: Moments; deductionUsd: Moments };
   factors: Factor[];
   historyDays: number;
 }
@@ -257,38 +301,113 @@ export function forecastLocation(ctx: ForecastContext, locationId: string, date:
   const m = model ?? buildModel(ctx, date, date);
   const b = baseline(m, locationId, date);
   const empty = { p10: 0, p50: 0, p90: 0 };
+  const none = { mean: 0, sd: 0 };
   if (!b) {
     return {
-      locationId, date, status: "insufficient_history",
-      lbs: { ambient: empty, hot: empty, cold: empty }, totalLbs: empty, deductionUsd: empty, factors: [], historyDays: 0,
+      locationId, date, status: "insufficient_history", donateProbability: 0,
+      lbs: { ambient: empty, hot: empty, cold: empty }, totalLbs: empty, deductionUsd: empty,
+      expected: { lbs: { ambient: none, hot: none, cold: none }, totalLbs: none, deductionUsd: none },
+      factors: [], historyDays: 0,
     };
   }
   const factors: Factor[] = dayKeys(m, locationId, date).map((k) => {
     const e = effectMultiplier(m, k.key, locationId);
-    // Partial weight for events near the edge of their radius.
-    const mult = 1 + (e.mult - 1) * k.weight;
+    const mult = 1 + (e.mult - 1) * k.weight; // partial weight near the edge of an event's radius
     return { key: k.key, name: k.name, multiplier: round3(mult), basis: e.source, observations: e.n };
   });
   const mult = factors.reduce((a, f) => a * f.multiplier, 1);
   // Effects that are still priors add uncertainty.
   const sigma = Math.sqrt(m.sigma ** 2 + factors.filter((f) => f.basis === "prior").length * 0.2 ** 2);
-  const lo = Math.exp(-Z90 * sigma);
-  const hi = Math.exp(Z90 * sigma);
+  const amt = TEMPS.reduce((a, t) => a + b.amount[t] * mult, 0);
+  const usdAmt = TEMPS.reduce((a, t) => a + b.amount[t] * mult * b.usdPerLb[t], 0);
+  const p = b.p;
 
+  // Night = donates (prob p) × lognormal amount with mean `amt` and log-sd `sigma`.
+  const q = (x: number) => mixtureQuantile(x, p, amt, sigma);
+  const tot: Range = { p10: round1(q(0.1)), p50: round1(q(0.5)), p90: round1(q(0.9)) };
+  const scale = (r: Range, k: number, round: (x: number) => number): Range => ({ p10: round(r.p10 * k), p50: round(r.p50 * k), p90: round(r.p90 * k) });
   const lbs = {} as Record<Temp, Range>;
-  let usd50 = 0;
+  const lbsM = {} as Record<Temp, Moments>;
+  const totM = mixtureMoments(p, amt, sigma);
   for (const t of TEMPS) {
-    const p50 = b.lbs[t] * mult;
-    lbs[t] = { p10: round1(p50 * lo), p50: round1(p50), p90: round1(p50 * hi) };
-    usd50 += p50 * b.usdPerLb[t];
+    const share = amt > 0 ? (b.amount[t] * mult) / amt : 0;
+    lbs[t] = scale(tot, share, round1);
+    lbsM[t] = { mean: round1(totM.mean * share), sd: round1(totM.sd * share) };
   }
-  const tot = TEMPS.reduce((a, t) => a + b.lbs[t] * mult, 0);
+  const usdK = amt > 0 ? usdAmt / amt : 0;
   return {
-    locationId, date, status: "ok", lbs,
-    totalLbs: { p10: round1(tot * lo), p50: round1(tot), p90: round1(tot * hi) },
-    deductionUsd: { p10: cents(usd50 * lo), p50: cents(usd50), p90: cents(usd50 * hi) },
+    locationId, date, status: "ok", donateProbability: round3(p), lbs, totalLbs: tot,
+    deductionUsd: scale(tot, usdK, cents),
+    expected: {
+      lbs: lbsM,
+      totalLbs: { mean: round1(totM.mean), sd: round1(totM.sd) },
+      deductionUsd: { mean: cents(totM.mean * usdK), sd: cents(totM.sd * usdK) },
+    },
     factors, historyDays: b.days,
   };
+}
+
+/**
+ * Adds many restaurant-nights into one range. Two sources of spread:
+ *   - night-to-night noise, independent across nights (variances add), and
+ *   - each restaurant's weekday baseline is itself estimated from a handful of nights,
+ *     an error shared by all of that restaurant's nights on that weekday.
+ * Summing each night's p10/p90 would make a year look far wider than it is; treating
+ * everything as independent would make it look far too certain.
+ */
+export function aggregate(forecasts: LocationForecast[], pick: (f: LocationForecast) => Moments = (f) => f.expected.deductionUsd): Range & Moments {
+  const ok = forecasts.filter((f) => f.status === "ok");
+  let mean = 0;
+  let nightVar = 0;
+  const byLoc = new Map<string, { mean: number; relErr: number }>();
+  for (const f of ok) {
+    const m = pick(f);
+    mean += m.mean;
+    nightVar += m.sd ** 2;
+    const cv = m.mean > 0 ? m.sd / m.mean : 0;
+    const rel = cv / Math.sqrt(Math.max(1, f.historyDays));
+    // Each weekday's baseline is estimated from its own nights, so errors group by restaurant × weekday.
+    const key = `${f.locationId}|${weekdayIndex(f.date)}`;
+    const l = byLoc.get(key) ?? { mean: 0, relErr: 0 };
+    l.mean += m.mean;
+    l.relErr = Math.max(l.relErr, rel);
+    byLoc.set(key, l);
+  }
+  let levelVar = 0;
+  for (const l of byLoc.values()) levelVar += (l.mean * l.relErr) ** 2;
+  const sd = Math.sqrt(nightVar + levelVar);
+  return { p10: cents(Math.max(0, mean - Z90 * sd)), p50: cents(mean), p90: cents(mean + Z90 * sd), mean: cents(mean), sd: cents(sd) };
+}
+
+function mixtureMoments(p: number, mean: number, sigma: number): Moments {
+  const m2 = mean * mean * Math.exp(sigma * sigma); // E[A²] for a lognormal with this mean
+  const mu = p * mean;
+  return { mean: mu, sd: Math.sqrt(Math.max(0, p * m2 - mu * mu)) };
+}
+
+function mixtureQuantile(q: number, p: number, mean: number, sigma: number): number {
+  if (p <= 0 || mean <= 0 || q <= 1 - p) return 0;
+  const qq = (q - (1 - p)) / p;
+  return Math.exp(Math.log(mean) - (sigma * sigma) / 2 + sigma * normInv(qq));
+}
+
+/** Inverse standard normal CDF (Acklam's approximation, |error| < 1.2e-9). */
+function normInv(p: number): number {
+  const a = [-39.69683028665376, 220.9460984245205, -275.9285104469687, 138.357751867269, -30.66479806614716, 2.506628277459239];
+  const b = [-54.47609879822406, 161.5858368580409, -155.6989798598866, 66.80131188771972, -13.28068155288572];
+  const c = [-0.007784894002430293, -0.3223964580411365, -2.400758277161838, -2.549732539343734, 4.374664141464968, 2.938163982698783];
+  const d = [0.007784695709041462, 0.3224671290700398, 2.445134137142996, 3.754408661907416];
+  const pl = 0.02425;
+  if (p <= 0) return -Infinity;
+  if (p >= 1) return Infinity;
+  if (p < pl) {
+    const q = Math.sqrt(-2 * Math.log(p));
+    return (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1);
+  }
+  if (p > 1 - pl) return -normInv(1 - p);
+  const q = p - 0.5;
+  const r = q * q;
+  return ((((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q) / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
 }
 
 /** Forecast every location for each date (one model build). */
@@ -351,11 +470,9 @@ export function capacityPlan(
   return [...byDate].sort(([x], [y]) => x.localeCompare(y)).map(([date, fs]) => {
     const lbs = {} as Record<Temp, Range>;
     for (const t of TEMPS) {
-      // Sum medians; combine spreads as if locations vary independently.
-      const p50 = fs.reduce((s, f) => s + f.lbs[t].p50, 0);
-      const up = Math.sqrt(fs.reduce((s, f) => s + (f.lbs[t].p90 - f.lbs[t].p50) ** 2, 0));
-      const down = Math.sqrt(fs.reduce((s, f) => s + (f.lbs[t].p50 - f.lbs[t].p10) ** 2, 0));
-      lbs[t] = { p10: round1(Math.max(0, p50 - down)), p50: round1(p50), p90: round1(p50 + up) };
+      // Add restaurants' expected amounts and variances; plan to the combined p90.
+      const r = aggregate(fs, (f) => f.expected.lbs[t]);
+      lbs[t] = { p10: round1(r.p10), p50: round1(r.p50), p90: round1(r.p90) };
     }
     // Small cold volumes fit in cooler-equipped cars; past that a refrigerated van is cheaper and safer.
     const coldInCoolers = lbs.cold.p90 <= a.coolerLbsPerDriver * a.maxCoolerDrivers;
@@ -364,7 +481,7 @@ export function capacityPlan(
     const hotBagDrivers = Math.ceil(lbs.hot.p90 / a.hotBagLbsPerDriver);
     const carLbs = lbs.ambient.p90 + lbs.hot.p90 + (coldInCoolers ? lbs.cold.p90 : 0);
     const drivers = Math.max(coolerDrivers + hotBagDrivers, Math.ceil(carLbs / a.driverLoadLbs));
-    const expected = cents(fs.reduce((s, f) => s + f.deductionUsd.p50, 0));
+    const expected = aggregate(fs).mean;
     const totalP50 = lbs.ambient.p50 + lbs.hot.p50 + lbs.cold.p50;
     const booked = opts.booked?.[date];
     let atRisk = 0;
@@ -401,11 +518,8 @@ export interface AnnualOutlook {
 /** Year-end projection: YTD + forecast for the rest of the year, through the 15% cap. */
 export function annualOutlook(profile: TaxProfileLike, restOfYear: LocationForecast[]): AnnualOutlook {
   const ok = restOfYear.filter((f) => f.status === "ok");
-  const r = {
-    p10: cents(ok.reduce((s, f) => s + f.deductionUsd.p10, 0)),
-    p50: cents(ok.reduce((s, f) => s + f.deductionUsd.p50, 0)),
-    p90: cents(ok.reduce((s, f) => s + f.deductionUsd.p90, 0)),
-  };
+  const { p10, p50, p90 } = aggregate(ok);
+  const r = { p10, p50, p90 };
   const total = cents(profile.ytdDeductions + r.p50);
   const cap = applyEntityCap(total, profile.taxableIncome, { year: profile.taxYear, entityType: profile.entityType, carryforwards: profile.carryforwards });
   const headroom = cents(Math.max(0, cap.limit - cap.allowed));
