@@ -10,6 +10,15 @@ its own Base44 app with its own address, so in the demo HQ and the client app si
 for example `direkt-hq.base44.app` and `direkt.base44.app`. Base44 picks the subdomain from the app name;
 custom domains can be added in each app's settings.
 
+## Deployed (Clara's Base44 workspace, "ccestone's Workspace")
+
+| App | Address | Dashboard |
+|---|---|---|
+| Direkt HQ | https://direkt-hq-c072c5f6.base44.app | https://app.base44.com/apps/6b14955166f6e19cc072c5f6/editor/workspace/overview |
+| Direkt | https://direkt-1630aee1.base44.app | https://app.base44.com/apps/6b14956ea24413d81630aee1/editor/workspace/overview |
+
+To create them again elsewhere, `base44 link --create --workspace <id>` takes the workspace id from `npx base44 workspace list`.
+
 ## What each app does
 
 **Direkt HQ**
