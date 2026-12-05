@@ -171,15 +171,15 @@ export default function Interest() {
           </fieldset>
 
           <fieldset>
-            <legend>Documents</legend>
-            <p className="small muted">Attach what you have now (PDF or photo, up to 4 MB each). We&rsquo;ll ask for anything missing when we contact you.</p>
+            <legend>Documents (optional)</legend>
+            <p className="small muted">You can register without any files. If you have them handy, attach a PDF or photo (up to 4 MB each); otherwise we&rsquo;ll collect them when we contact you.</p>
             <div className="doc-stack">
               {req.docs.map((d) => {
                 const id = `idoc-${party}-${d.key}`;
                 const x = docs[d.key] ?? {};
                 return (
                   <div key={d.key} className="doc-item">
-                    <div className="doc-top"><b>{d.label}</b>{d.required ? <span className="tag-req">needed to go live</span> : <span className="muted small">optional</span>}</div>
+                    <div className="doc-top"><b>{d.label}</b><span className="muted small">optional</span></div>
                     <p className="small muted">{d.why}</p>
                     {d.external ? (
                       <p className="small">We&rsquo;ll send you a secure link for this after we talk.</p>
