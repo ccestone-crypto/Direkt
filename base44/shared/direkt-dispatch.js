@@ -4,6 +4,7 @@ var CATEGORIES = {
   cold_prepared: { label: "Cold prepared", tempControlled: true, prepared: true, dot: "#7A4FA3" },
   protein: { label: "Raw protein", tempControlled: true, prepared: false, dot: "#A8324F" },
   dairy: { label: "Dairy", tempControlled: true, prepared: false, dot: "#2C6DB3" },
+  frozen: { label: "Frozen", tempControlled: true, prepared: false, dot: "#5BA4C4" },
   produce: { label: "Produce", tempControlled: false, prepared: false, dot: "#3E8A4F" },
   bakery: { label: "Bakery", tempControlled: false, prepared: false, dot: "#C98E12" },
   packaged: { label: "Packaged", tempControlled: false, prepared: false, dot: "#6B7378" }
