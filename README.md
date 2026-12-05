@@ -239,6 +239,11 @@ The host app needs `leaflet`, `react-leaflet` (v4 on React 18, v5 on React 19), 
 
 ## Base44
 
+Two Base44 apps on separate domains, ready to deploy: **Direkt HQ** (`apps/hq`, private: CFO forecast and the
+master map of every restaurant, receiver and route) and **Direkt** (`apps/client`, public: restaurant, food
+program and driver portals). `npm run build:apps` prepares both; deploy steps are in `apps/README.md`.
+
+
 Base44 is the target frontend. `base44/functions/direkt-dispatch/entry.ts` is the backend function
 (sign-in check, secrets) and imports `base44/shared/direkt-dispatch.js`, which `npm run build:base44`
 bundles from `base44/src/direkt-dispatch.ts` and `lib/`. One `POST { action, ... }` endpoint covers

@@ -40,7 +40,10 @@
 //   donationRecords { history, donor, locations, ids? }         → DonationRecord[] (printable record data)
 //   form8283        { history, donor, locations, taxYear }      → { requirement, rows, csv }  one Section A row per contribution
 //   sb1383          { history, donor, locations, year? }        → { rows, csv }  monthly pounds / frequency / food types
-//   cfoProjection   { history, donor, locations }               → annualized deduction per location + 15% cap
+//   cfoProjection   { history, donor, locations }               → annualized deduction per location + 15% cap (run-rate)
+//   cfoForecast     { history, donor, locations }               → next 12 months p10/p50/p90 per location + tax-year outlook
+//                   (locations need lat/lng here)
+//   newState        { serviceDate, input, drivers? }            → a fresh DispatchState to pass to dispatch
 //
 // Live traffic: dispatch/respond/expire use traffic-aware travel times whenever the function
 // has a GOOGLE_MAPS_API_KEY or TOMTOM_API_KEY secret. Send options.traffic = false to skip it,
@@ -82,7 +85,8 @@ import {
   volunteerLogFromTrip,
   volunteerLogHtml,
 } from "../../lib/volunteer.ts";
-import { buildAllRecords, cfoProjection, form8283Annual, form8283Csv, form8283Requirement, sb1383Csv, sb1383Monthly } from "../../lib/records.ts";
+import { buildAllRecords, cfoForecast, cfoProjection, form8283Annual, form8283Csv, form8283Requirement, sb1383Csv, sb1383Monthly } from "../../lib/records.ts";
+import { newDispatchState } from "../../lib/drivers.ts";
 import type { TrafficRequest } from "../../lib/routing.ts";
 
 export interface HandleContext {
@@ -203,6 +207,10 @@ export async function handle(body: any, ctx: HandleContext = {}): Promise<unknow
       const rows = sb1383Monthly(recs);
       return { rows, csv: sb1383Csv(rows), demo: body.history.demo };
     }
+    case "cfoForecast":
+      return cfoForecast(buildAllRecords(body.history, { donor: body.donor, locations: body.locations }), body.history, body.donor, body.locations);
+    case "newState":
+      return newDispatchState({ serviceDate: body.serviceDate, input: body.input, drivers: body.drivers ?? [] });
     case "cfoProjection":
       return cfoProjection(buildAllRecords(body.history, { donor: body.donor, locations: body.locations }), body.history, body.donor, body.locations);
     default:

@@ -1,0 +1,16 @@
+// Direkt HQ: internal operations app (CFO forecast, master map). Separate Base44 app and domain
+// from the client-facing "Direkt" app in ../client.
+{
+  "name": "Direkt HQ",
+  "description": "Internal: CFO deduction forecast and the master map of every restaurant, receiver and route",
+
+  // Only people invited to the app can sign in.
+  "visibility": "private",
+
+  "site": {
+    "installCommand": "npm install",
+    "buildCommand": "npm run build",
+    "serveCommand": "npm run dev",
+    "outputDirectory": "./dist"
+  }
+}

@@ -17,7 +17,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "matching:demo": "node scripts/demo-matching.ts --why"
+    "matching:demo": "node scripts/demo-matching.ts --why",
+    "build:apps": "npm run build:base44 && node scripts/build-base44-apps.ts"
   },
   "dependencies": {
     "leaflet": "^1.9.4",

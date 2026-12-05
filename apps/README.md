@@ -1,0 +1,70 @@
+# Direkt on Base44: two apps, two domains
+
+| App | Folder | Who uses it | Visibility | Pages |
+|---|---|---|---|---|
+| **Direkt HQ** | `apps/hq` | Direkt staff; a client's CFO by invitation | private (invited users only) | Overview, CFO forecast, Master map |
+| **Direkt** | `apps/client` | Restaurants (supply), food programs (demand), drivers (transport) | public (anyone can sign in) | Restaurant, Food program, Driver |
+
+Each folder is a complete Base44 project (Vite + React frontend, backend functions, entities). Each one is
+its own Base44 app with its own address, so in the demo HQ and the client app sit on separate domains,
+for example `direkt-hq.base44.app` and `direkt.base44.app`. Base44 picks the subdomain from the app name;
+custom domains can be added in each app's settings.
+
+## What each app does
+
+**Direkt HQ**
+- **CFO forecast** (`#/cfo`): next 12 months of deductions for the group, with a p10–p90 range per location,
+  and the tax year against the 15% limit, with federal and California savings. It runs the `cfoForecast`
+  action live in the `direkt-dispatch` function; if that can't run, it shows the snapshot built with the app
+  and says so. PDF (print) and CSV download.
+- **Master map** (`#/map`), the master key: every SF food business from DataSF (4,000+), the group's
+  locations, all receivers, receiver candidates and tonight's routes, with toggles for each layer and a search box.
+
+**Direkt (client)**
+- **Start tonight's demo** plans a demo night and posts offers to drivers.
+- **Driver**: accept an offer, check in, show the pickup code, confirm weight and temperature, enter the delivery PIN.
+- **Restaurant**: see who's coming, enter the driver's code to release the food.
+- **Food program**: see what's coming and the delivery PIN to give the driver.
+- The three portals share one night through the `direkt-demo` function. The night, including every code, is
+  kept in the `DemoNight` entity, which no browser can read (`rls: read/write false`). Each portal only gets
+  its own view: the restaurant never sees the PIN, and the driver never sees it either.
+
+## Deploy (Clara)
+
+Needs Node 20+ and a Base44 account. Run it from the repo root:
+
+```sh
+npm install
+npm run build:apps            # rebuilds the backend bundle and copies it + data into both apps
+npx base44 login              # once, in the browser
+
+cd apps/hq
+npm install
+npx base44 link               # choose "create a new project" → name it "Direkt HQ"
+npx base44 deploy             # functions, entities and the site
+cd ../client
+npm install
+npx base44 link               # create a new project → "Direkt"
+npx base44 deploy
+```
+
+`base44 link` writes `base44/.app.jsonc` (the app id). It's in `.gitignore`; don't commit it.
+
+After deploying:
+1. **Invite people to HQ**: it's private, so only invited users can sign in.
+2. **Optional, live traffic for routing**: `npx base44 secrets set GOOGLE_MAPS_API_KEY=...` (or `TOMTOM_API_KEY`)
+   in `apps/hq`. It's billed per matrix element by the provider.
+3. **Run the demo**: open the client app, sign in, press *Start tonight's demo*, then open Driver, Restaurant
+   and Food program in three tabs (or three phones) and play the night through.
+
+## Updating
+
+When `lib/` or `base44/src/` changes, run `npm run build:apps` from the repo root, then `npx base44 deploy`
+in each app. Both apps get the same `base44/shared/direkt-dispatch.js` bundle; nothing in an app imports
+from outside its own folder, because Base44 deploys each app on its own.
+
+## Demo data
+
+Everything here is demo data and labeled as such: the donation history behind the CFO forecast is synthetic,
+tonight's routes and the client demo night come from the routing test scenario, and receiver rules are demo
+values. The restaurants on the master map are real (DataSF).

@@ -1,0 +1,12 @@
+// The shared demo night (dispatch state, orders with their codes, trips). Holds pickup codes and
+// delivery PINs, so no browser may read or write it: only the direkt-demo function, as service role.
+{
+  "name": "DemoNight",
+  "type": "object",
+  "properties": {
+    "state": { "type": "object", "description": "DispatchState (lib/drivers.ts)" },
+    "orders": { "type": "array", "items": { "type": "object" }, "description": "Order[] (lib/orders.ts), with codes" },
+    "trips": { "type": "array", "items": { "type": "object" }, "description": "Trip[]" }
+  },
+  "rls": { "read": false, "write": false }
+}

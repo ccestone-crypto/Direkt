@@ -1,0 +1,12 @@
+@import "./base.css";
+/* Client app: kitchen-herb green, matching the restaurant entry screen. */
+:root { --accent: #2c6a4b; --accent-ink: #1f5038; --accent-on: #ffffff; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --accent: #7fc8a0; --accent-ink: #7fc8a0; --accent-on: #10231a; } }
+:root[data-theme="dark"] { --accent: #7fc8a0; --accent-ink: #7fc8a0; --accent-on: #10231a; }
+.order { display: grid; gap: 0.5rem; }
+.order + .order { margin-top: 0.75rem; }
+.order-head { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: baseline; justify-content: space-between; }
+.order-head strong { font-size: 1.125rem; }
+.status { font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-soft); }
+.status.done { color: var(--ok); }
+.next { font-weight: 600; }

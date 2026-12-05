@@ -1,0 +1,16 @@
+// Direkt: the client-facing app (restaurants = supply, food programs = demand, drivers = transport).
+// Separate Base44 app and domain from Direkt HQ in ../hq.
+{
+  "name": "Direkt",
+  "description": "Restaurants hand off surplus, drivers move it, food programs receive it",
+
+  // Anyone can open it and sign in; data access goes through the direkt-demo function.
+  "visibility": "public",
+
+  "site": {
+    "installCommand": "npm install",
+    "buildCommand": "npm run build",
+    "serveCommand": "npm run dev",
+    "outputDirectory": "./dist"
+  }
+}

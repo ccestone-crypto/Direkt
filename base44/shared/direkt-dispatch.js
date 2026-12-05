@@ -1015,8 +1015,29 @@ function validCoord(lat, lng) {
 function hhmm(min) {
   return `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(Math.round(min % 60)).padStart(2, "0")}`;
 }
+var CATEGORY_TEMP = {
+  hot_prepared: "hot",
+  cold_prepared: "cold",
+  protein: "cold",
+  dairy: "cold",
+  frozen: "cold",
+  // travels in a refrigerated vehicle, like other chilled food
+  produce: "ambient",
+  bakery: "ambient",
+  packaged: "ambient"
+};
 
 // lib/drivers.ts
+var DEFAULT_PAY_RATES = {
+  basePerTrip: 3,
+  perStop: 1,
+  perMile: 0.75,
+  perMinute: 0.2,
+  perLb: 0.02,
+  minimumPerTrip: 8,
+  platformFeePct: 0.15,
+  maxStopsPerOffer: 6
+};
 var DEFAULT_HOT_BAG_LBS = 40;
 var VOLUNTEER_ROUTING_COST_PER_MILE = 0.1;
 var DEFAULT_COOLER_LBS = 50;
@@ -1078,6 +1099,19 @@ function quotePay(route, rates) {
     minutes,
     lbs,
     estHourly: minutes > 0 ? round22(total / (minutes / 60)) : total
+  };
+}
+function newDispatchState(args) {
+  return {
+    serviceDate: args.serviceDate,
+    sites: args.input.sites,
+    jobs: args.input.jobs,
+    drivers: args.drivers,
+    fleet: args.input.vehicles,
+    rates: args.rates ?? DEFAULT_PAY_RATES,
+    offers: [],
+    excludedDriverIds: [],
+    unassigned: []
   };
 }
 async function dispatch(state, opts = {}) {
@@ -2604,6 +2638,90 @@ function form8283Csv(rows) {
     rows.map((r) => [r.donationId, r.doneeName, r.doneeAddress, r.doneeEin ?? "", r.description, r.date, r.dateAcquired, r.howAcquired, r.basis, r.deduction, r.fmv, r.reduction, r.fmvMethod, r.excessOverBasis])
   );
 }
+function dailyActualsFromRecords(records, period, locationIds) {
+  const zero2 = () => ({ ambient: 0, hot: 0, cold: 0 });
+  const byKey = /* @__PURE__ */ new Map();
+  for (let d = period.from; d <= period.to; d = nextDay(d)) {
+    for (const id of locationIds) byKey.set(`${id}|${d}`, { locationId: id, date: d, lbs: zero2(), deductionUsd: zero2() });
+  }
+  for (const r of records) {
+    const a = byKey.get(`${r.donor.location.id}|${r.date}`);
+    if (!a) continue;
+    for (const l of r.lines) {
+      const t = CATEGORY_TEMP[l.category];
+      a.lbs[t] += l.pounds;
+      a.deductionUsd[t] += l.deduction;
+    }
+  }
+  return [...byKey.values()].sort((x, y) => x.date.localeCompare(y.date) || x.locationId.localeCompare(y.locationId));
+}
+function nextDay(d) {
+  const t = /* @__PURE__ */ new Date(`${d}T12:00:00Z`);
+  t.setUTCDate(t.getUTCDate() + 1);
+  return t.toISOString().slice(0, 10);
+}
+function datesFrom(from, n) {
+  const out = [from];
+  while (out.length < n) out.push(nextDay(out[out.length - 1]));
+  return out;
+}
+function cfoForecast(records, history, donor, locations) {
+  const ids = locations.map((l) => l.id);
+  const days = Math.round((Date.parse(history.period.to) - Date.parse(history.period.from)) / 864e5) + 1;
+  const ctx = { history: dailyActualsFromRecords(records, history.period, ids), locations };
+  const start = nextDay(history.period.to);
+  const horizon = datesFrom(start, 365);
+  const fc = forecastRange(ctx, ids, horizon);
+  const sumRange = (xs) => {
+    const { p10, p50, p90 } = aggregate(xs);
+    return { p10, p50, p90 };
+  };
+  const per = locations.map((l) => {
+    const mine = fc.filter((f) => f.locationId === l.id);
+    return { locationId: l.id, name: l.name, range: sumRange(mine), nightsForecast: mine.length, nightsWithoutHistory: mine.filter((f) => f.status !== "ok").length };
+  }).sort((a, b) => b.range.p50 - a.range.p50);
+  const year = donor.taxYear;
+  const inYear = records.filter((r) => r.date.startsWith(String(year)));
+  const recorded = cents(inYear.reduce((s, r) => s + r.totals.deduction, 0));
+  const rest = fc.filter((f) => f.date.startsWith(String(year)));
+  const outlook = annualOutlook(
+    { entityType: donor.entityType, taxYear: year, taxableIncome: donor.taxableIncome, marginalRate: donor.marginalRate, ytdDeductions: recorded, carryforwards: donor.carryforwards },
+    rest
+  );
+  const isC = donor.entityType === "c_corp";
+  const federalRate = donor.federalRate ?? (isC ? 0.21 : donor.marginalRate);
+  const californiaRate = isC ? donor.californiaRate ?? 0.0884 : 0;
+  const dedAll = records.reduce((s, r) => s + r.totals.deduction, 0);
+  const basisRatio = dedAll > 0 ? records.reduce((s, r) => s + r.totals.basis, 0) / dedAll : 0;
+  const yearBasis = (recorded + outlook.projectedRemaining.p50) * basisRatio;
+  const californiaDeduction = isC ? Math.min(yearBasis, donor.taxableIncome * 0.1) : 0;
+  const federal = estimatedTaxSavings(outlook.cap.allowed, federalRate);
+  const california = cents(californiaDeduction * californiaRate);
+  const missing = per.reduce((s, l) => s + l.nightsWithoutHistory, 0);
+  const notes = [...outlook.notes.filter((n) => !/restaurant-nights/.test(n))];
+  if (missing > 0) notes.push(`${missing} restaurant-nights have too little history to forecast and are left out, not estimated.`);
+  if (inYear.length && inYear.reduce((a, r) => r.date < a ? r.date : a, inYear[0].date) > `${year}-01-01`) {
+    notes.push(`Recorded ${year} donations start ${inYear.reduce((a, r) => r.date < a ? r.date : a, inYear[0].date)}; anything donated earlier in the year isn't in the records, so the year's total is understated.`);
+  }
+  return {
+    demo: history.demo,
+    history: { ...history.period, days },
+    horizon: { from: horizon[0], to: horizon[horizon.length - 1], days: horizon.length },
+    total: sumRange(fc),
+    locations: per,
+    nightsWithoutHistory: missing,
+    runRate: cents(records.reduce((s, r) => s + (r.date >= history.period.from && r.date <= history.period.to ? r.totals.deduction : 0), 0) * 365 / days),
+    taxYear: {
+      year,
+      recorded,
+      recordedFrom: inYear.length ? inYear.reduce((a, r) => r.date < a ? r.date : a, inYear[0].date) : null,
+      restOfYear: outlook.projectedRemaining,
+      outlook,
+      savings: { federal, california, total: cents(federal + california), federalRate, californiaRate, californiaDeduction: cents(californiaDeduction) }
+    },
+    notes
+  };
+}
 
 // base44/src/direkt-dispatch.ts
 async function handle(body, ctx = {}) {
@@ -2718,6 +2836,10 @@ async function handle(body, ctx = {}) {
       const rows = sb1383Monthly(recs);
       return { rows, csv: sb1383Csv(rows), demo: body.history.demo };
     }
+    case "cfoForecast":
+      return cfoForecast(buildAllRecords(body.history, { donor: body.donor, locations: body.locations }), body.history, body.donor, body.locations);
+    case "newState":
+      return newDispatchState({ serviceDate: body.serviceDate, input: body.input, drivers: body.drivers ?? [] });
     case "cfoProjection":
       return cfoProjection(buildAllRecords(body.history, { donor: body.donor, locations: body.locations }), body.history, body.donor, body.locations);
     default:
