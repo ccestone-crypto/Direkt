@@ -1034,9 +1034,9 @@ function stripUndefined(o) {
 
 // lib/dispatch.ts
 var PIN_STYLES = {
-  restaurant: { color: "#d9622b", label: "Donor (restaurant or store)", glyph: "D" },
-  receiver: { color: "#2f6bd6", label: "Receiver (meal program)", glyph: "M" },
-  pantry: { color: "#1f8f5a", label: "Pantry / food bank", glyph: "P" }
+  restaurant: { color: "#f7bd9c", ink: "#9a4317", label: "Donor (restaurant or store)", glyph: "D" },
+  receiver: { color: "#a9c8f4", ink: "#24519c", label: "Receiver (meal program)", glyph: "M" },
+  pantry: { color: "#a8dcbf", ink: "#1f6b47", label: "Pantry / food bank", glyph: "P" }
 };
 var PANTRY_NAME = /\b(pantry|pantries|food bank)\b/i;
 function pinKind(site) {

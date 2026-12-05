@@ -5,13 +5,18 @@ import { Basemap, MapStyles, usePrefersDark } from "@/components/dispatch/Dispat
 import { staticJson } from "@/lib/api";
 
 // The master key: every SF food business, every receiver, our group's locations and tonight's routes.
+// Pastel fills with a darker same-hue outline, matching the dispatch map's pins.
 const COLORS = {
-  restaurant: "#7d8b86", // every other SF food business: quiet background dots
-  ours: "#d9622b", // the group's locations (same orange as the dispatch map)
-  meal: "#2f6bd6",
-  pantry: "#1f8f5a",
-  candidate: "#2f6bd6",
-  blocked: "#c0392b",
+  restaurant: "#9aa7a2", // every other SF food business: quiet background dots
+  ours: "#f7bd9c", // the group's locations (same peach as the dispatch map's donor pins)
+  oursInk: "#9a4317",
+  meal: "#a9c8f4",
+  mealInk: "#24519c",
+  pantry: "#a8dcbf",
+  pantryInk: "#1f6b47",
+  candidate: "#24519c",
+  blocked: "#d9776b",
+  blockedInk: "#9c2f22",
 };
 
 const isPantry = (r) => /pantry|food_bank|food bank/i.test(`${r.type} ${r.name}`);
@@ -103,7 +108,7 @@ export default function MasterMap() {
           {show.restaurants && data.restaurants.filter((r) => !ours.has(r.id)).map((r) => (
             <CircleMarker key={r.id} center={[r.la, r.lo]} radius={r.sf === "blocked" ? 3.5 : 2.6}
               pathOptions={r.sf === "blocked"
-                ? { color: COLORS.blocked, weight: 1.5, fillColor: COLORS.blocked, fillOpacity: 0.35 }
+                ? { color: COLORS.blockedInk, weight: 1.2, fillColor: COLORS.blocked, fillOpacity: 0.6 }
                 : { stroke: false, fillColor: COLORS.restaurant, fillOpacity: dark ? 0.55 : 0.45 }}>
               <Popup><b>{r.n}</b><br />{r.a}<br />{r.nb} · {r.s}{r.sf && r.sf !== "ok" ? ` · inspection: ${r.sf}` : ""}</Popup>
             </CircleMarker>
@@ -116,25 +121,25 @@ export default function MasterMap() {
             </Polyline>]
           ))}
           {show.routes && data.tonight.pins.filter((p) => p.visits.length).map((p) => (
-            <CircleMarker key={`stop-${p.id}`} center={[p.lat, p.lng]} radius={6} pathOptions={{ color: ring, weight: 2, fillColor: p.color, fillOpacity: 1 }}>
+            <CircleMarker key={`stop-${p.id}`} center={[p.lat, p.lng]} radius={6} pathOptions={{ color: p.kind === "restaurant" ? COLORS.oursInk : p.kind === "pantry" ? COLORS.pantryInk : COLORS.mealInk, weight: 1.6, fillColor: p.color, fillOpacity: 1 }}>
               <Popup><b>{p.name}</b><br />{p.visits.map((v) => <div key={`${v.vehicleId}-${v.seq}`}>{v.eta} {v.type} · {v.vehicleLabel} · {v.lbs} lbs</div>)}</Popup>
             </CircleMarker>
           ))}
 
           {show.candidates && data.candidates.map((c) => (
-            <CircleMarker key={c.id} center={[c.lat, c.lng]} radius={5} pathOptions={{ color: COLORS.candidate, weight: 1.5, dashArray: "2 3", fillColor: COLORS.candidate, fillOpacity: 0.08 }}>
+            <CircleMarker key={c.id} center={[c.lat, c.lng]} radius={5} pathOptions={{ color: COLORS.candidate, weight: 1.3, dashArray: "2 3", fillColor: COLORS.meal, fillOpacity: 0.35 }}>
               <Popup><b>{c.name}</b><br />{c.address}<br />Candidate from DPH permits; hours and food rules not verified.</Popup>
             </CircleMarker>
           ))}
 
           {show.receivers && data.receivers.map((r) => (
-            <CircleMarker key={r.id} center={[r.lat, r.lng]} radius={6.5} pathOptions={{ color: ring, weight: 2, fillColor: isPantry(r) ? COLORS.pantry : COLORS.meal, fillOpacity: 1 }}>
+            <CircleMarker key={r.id} center={[r.lat, r.lng]} radius={6.5} pathOptions={{ color: isPantry(r) ? COLORS.pantryInk : COLORS.mealInk, weight: 1.6, fillColor: isPantry(r) ? COLORS.pantry : COLORS.meal, fillOpacity: 1 }}>
               <Popup><b>{r.name}</b><br />{r.address}<br />{r.type}</Popup>
             </CircleMarker>
           ))}
 
           {show.ours && groupLocs.map((r) => (
-            <CircleMarker key={`ours-${r.id}`} center={[r.la, r.lo]} radius={7.5} pathOptions={{ color: r.sf === "blocked" ? COLORS.blocked : ring, weight: 2.5, fillColor: COLORS.ours, fillOpacity: 1 }}>
+            <CircleMarker key={`ours-${r.id}`} center={[r.la, r.lo]} radius={7.5} pathOptions={{ color: r.sf === "blocked" ? COLORS.blockedInk : COLORS.oursInk, weight: r.sf === "blocked" ? 2.5 : 1.8, fillColor: COLORS.ours, fillOpacity: 1 }}>
               <Popup><b>{r.n}</b> ({data.group.name})<br />{r.a}<br />inspection: {r.sf}</Popup>
             </CircleMarker>
           ))}

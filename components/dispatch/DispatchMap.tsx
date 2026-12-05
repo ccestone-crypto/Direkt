@@ -251,7 +251,7 @@ function PinPopup({ pin }: { pin: DispatchPin }) {
   const style = PIN_STYLES[pin.kind];
   return (
     <div style={{ minWidth: 220, fontSize: 14, lineHeight: 1.4, fontFamily: "inherit" }}>
-      <div style={{ fontSize: 11, fontWeight: 600, color: style.color, textTransform: "uppercase", letterSpacing: 0.4 }}>{style.label}</div>
+      <div style={{ fontSize: 11, fontWeight: 700, color: style.ink, textTransform: "uppercase", letterSpacing: 0.4 }}>{style.label}</div>
       <div style={{ fontWeight: 600, fontSize: 14 }}>{pin.name}</div>
       <div style={{ opacity: 0.72 }}>{pin.address}</div>
       {pin.visits.length === 0 ? (
@@ -302,7 +302,7 @@ function Legend({ view, focus, onToggle, dark }: { view: DispatchView; focus: st
       <div style={heading}>Map key</div>
       {(Object.keys(PIN_STYLES) as PinKind[]).map((k) => (
         <div key={k} style={{ display: "flex", alignItems: "center", gap: 8, margin: "3px 0" }}>
-          <span dangerouslySetInnerHTML={{ __html: pinSvg(PIN_STYLES[k].color, PIN_STYLES[k].glyph, 14) }} />
+          <span dangerouslySetInnerHTML={{ __html: pinSvg(PIN_STYLES[k].color, PIN_STYLES[k].glyph, 14, PIN_STYLES[k].ink) }} />
           {PIN_STYLES[k].label}
         </div>
       ))}
@@ -353,20 +353,20 @@ function Legend({ view, focus, onToggle, dark }: { view: DispatchView; focus: st
 }
 
 function pinIcon(kind: PinKind, dim: boolean): L.DivIcon {
-  const { color, glyph } = PIN_STYLES[kind];
+  const { color, glyph, ink } = PIN_STYLES[kind];
   return L.divIcon({
     className: "", // drop Leaflet's default white square
-    html: `<div class="direkt-pin" style="opacity:${dim ? 0.4 : 1}">${pinSvg(color, glyph, 24)}</div>`,
+    html: `<div class="direkt-pin" style="opacity:${dim ? 0.4 : 1}">${pinSvg(color, glyph, 24, ink)}</div>`,
     iconSize: [24, 32],
     iconAnchor: [12, 31],
     popupAnchor: [0, -28],
   });
 }
 
-function pinSvg(color: string, glyph: string, width: number): string {
+function pinSvg(color: string, glyph: string, width: number, ink = "#ffffff"): string {
   const h = Math.round((width * 4) / 3);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${h}" viewBox="0 0 30 40" style="display:block">
-<path d="M15 38.5C15 38.5 3 24 3 14.6a12 12 0 0 1 24 0C27 24 15 38.5 15 38.5z" fill="${color}" stroke="#fff" stroke-width="2"/>
-<circle cx="15" cy="14.6" r="7.2" fill="#fff" fill-opacity=".18"/>
-<text x="15" y="18.6" text-anchor="middle" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="11" font-weight="700" fill="#fff" letter-spacing=".2">${glyph}</text></svg>`;
+<path d="M15 38.5C15 38.5 3 24 3 14.6a12 12 0 0 1 24 0C27 24 15 38.5 15 38.5z" fill="${color}" stroke="${ink}" stroke-width="1.6" stroke-opacity=".85"/>
+<circle cx="15" cy="14.6" r="7.4" fill="#fff" fill-opacity=".55"/>
+<text x="15" y="18.6" text-anchor="middle" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="11" font-weight="700" fill="${ink}" letter-spacing=".2">${glyph}</text></svg>`;
 }
