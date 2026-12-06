@@ -2,10 +2,11 @@
 // from the client-facing "Direkt" app in ../client.
 {
   "name": "Direkt HQ",
-  "description": "Internal: CFO deduction forecast and the master map of every restaurant, receiver and route",
+  "description": "Deduction engine on uploaded files, CFO deduction forecast and the master map of every restaurant, receiver and route",
 
-  // Only people invited to the app can sign in.
-  "visibility": "private",
+  // Public: anyone can open it without signing in. Everything shown is demo data. The interest
+  // list (#/interest, not in the menu) still needs a signed-in user, enforced by direkt-dispatch.
+  "visibility": "public",
 
   "site": {
     "installCommand": "npm install",

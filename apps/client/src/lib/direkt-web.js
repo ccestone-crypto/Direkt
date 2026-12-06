@@ -1544,10 +1544,526 @@ var REQUIREMENTS = {
     ]
   }
 };
+
+// lib/upload.ts
+var COLUMNS = {
+  location: ["location", "location_id", "location_name", "store", "restaurant", "site"],
+  ready_at: ["ready_at", "ready", "ready_time", "pickup_time", "date", "datetime"],
+  sku: ["sku", "item_code", "code"],
+  item: ["item", "name", "item_name", "description", "product"],
+  category: ["category", "food_category", "type"],
+  quantity: ["quantity", "qty", "count", "units"],
+  unit: ["unit", "uom"],
+  pounds: ["pounds", "lbs", "weight_lbs", "weight"],
+  unit_price: ["unit_price", "price", "fmv", "unit_fmv", "menu_price", "shelf_price"],
+  unit_cost: ["unit_cost", "cost", "basis", "unit_basis", "plate_cost", "wholesale_cost"],
+  safe_harbor: ["safe_harbor", "safeharbor", "use_safe_harbor"]
+};
+var UPLOAD_TEMPLATE_CSV = [
+  "location,ready_at,sku,item,category,quantity,unit,pounds,unit_price,unit_cost,safe_harbor",
+  'Homey Kitchen,2026-12-05 21:00,HP-02,"Chicken curry, full pan",hot_prepared,3,full pan,36,140,38,no',
+  "Homey Kitchen,2026-12-05 21:00,,Tomatoes,produce,2,case,50,38,21,no",
+  "Safeway Inc #909,2026-12-07 10:00,,Sourdough loaves,bakery,24,loaf,36,7.5,,yes"
+].join("\n");
+function parseCsv(text) {
+  const rows = [];
+  let row = [];
+  let field = "";
+  let quoted = false;
+  const src = text.replace(/^﻿/, "");
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (quoted) {
+      if (c === '"') {
+        if (src[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else quoted = false;
+      } else field += c;
+    } else if (c === '"') quoted = true;
+    else if (c === ",") {
+      row.push(field);
+      field = "";
+    } else if (c === "\n" || c === "\r") {
+      if (c === "\r" && src[i + 1] === "\n") i++;
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = "";
+    } else field += c;
+  }
+  if (field !== "" || row.length) {
+    row.push(field);
+    rows.push(row);
+  }
+  return rows;
+}
+var norm = (s) => s.toLowerCase().replace(/[^a-z0-9#]+/g, " ").trim();
+function findLocation(text, locations) {
+  const t = text.trim();
+  if (!t) return null;
+  const byId = locations.find((l) => l.id === t);
+  if (byId) return byId;
+  const n = norm(t);
+  const exact = locations.filter((l) => norm(l.name) === n);
+  if (exact.length === 1) return exact[0];
+  const loose = locations.filter((l) => norm(l.name).includes(n) || n.includes(norm(l.name)));
+  return loose.length === 1 ? loose[0] : null;
+}
+function findCategory(text) {
+  const n = norm(text).replace(/ /g, "_");
+  if (!n) return null;
+  if (n in CATEGORIES) return n;
+  for (const [key, info] of Object.entries(CATEGORIES)) if (norm(info.label).replace(/ /g, "_") === n) return key;
+  const aliases = {
+    hot: "hot_prepared",
+    cold: "cold_prepared",
+    prepared: "hot_prepared",
+    meat: "protein",
+    raw_protein: "protein",
+    fish: "protein",
+    seafood: "protein",
+    milk: "dairy",
+    cheese: "dairy",
+    bread: "bakery",
+    baked: "bakery",
+    fruit: "produce",
+    vegetables: "produce",
+    veg: "produce",
+    dry: "packaged",
+    shelf_stable: "packaged",
+    canned: "packaged"
+  };
+  return aliases[n] ?? null;
+}
+function parseReadyAt(text) {
+  const t = text.trim();
+  if (!t) return null;
+  if (/[zZ]$|[+-]\d\d:?\d\d$/.test(t)) {
+    const ms = Date.parse(t);
+    return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+  }
+  let y, mo, d, rest;
+  let m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ]+(.*))?$/);
+  if (m) [y, mo, d, rest] = [+m[1], +m[2], +m[3], m[4] ?? ""];
+  else {
+    m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})(?:[T ]+(.*))?$/);
+    if (!m) return null;
+    [mo, d, y, rest] = [+m[1], +m[2], +m[3] < 100 ? 2e3 + +m[3] : +m[3], m[4] ?? ""];
+  }
+  let h = 0, mi = 0;
+  if (rest.trim()) {
+    const tm = rest.trim().match(/^(\d{1,2})(?::(\d{2}))?(?::\d{2}(?:\.\d+)?)?\s*(am|pm)?$/i);
+    if (!tm) return null;
+    h = +tm[1];
+    mi = tm[2] ? +tm[2] : 0;
+    const ap = tm[3]?.toLowerCase();
+    if (ap === "pm" && h < 12) h += 12;
+    if (ap === "am" && h === 12) h = 0;
+  }
+  if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59) return null;
+  return sfLocalToIso(y, mo, d, h, mi);
+}
+function sfLocalToIso(y, mo, d, h, mi) {
+  const wanted = Date.UTC(y, mo - 1, d, h, mi);
+  const fmt = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Los_Angeles",
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit"
+  });
+  const sfAsUtc = (ms) => {
+    const p = Object.fromEntries(fmt.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+    return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute);
+  };
+  let guess = wanted + 8 * 36e5;
+  for (let i = 0; i < 2; i++) guess += wanted - sfAsUtc(guess);
+  return new Date(guess).toISOString();
+}
+var YES = /* @__PURE__ */ new Set(["yes", "y", "true", "1", "x"]);
+var NO = /* @__PURE__ */ new Set(["no", "n", "false", "0", ""]);
+function money2(text) {
+  const t = text.replace(/[$,\s]/g, "");
+  if (!t) return null;
+  const n = Number(t);
+  return Number.isFinite(n) ? n : NaN;
+}
+function parseSurplusCsv(text, ctx) {
+  const all = parseCsv(text);
+  const errors = [];
+  const warnings = [];
+  const headerIdx = all.findIndex((r) => r.some((c) => c.trim()));
+  if (headerIdx < 0) return { entries: [], errors: [{ row: 0, message: "The file is empty." }], warnings, rowCount: 0 };
+  const header = all[headerIdx].map((h) => norm(h).replace(/ /g, "_"));
+  const col = {};
+  for (const [key, names] of Object.entries(COLUMNS)) {
+    const i = header.findIndex((h) => names.includes(h));
+    if (i >= 0) col[key] = i;
+  }
+  const missing = ["location", "ready_at", "quantity"].filter((k) => col[k] === void 0);
+  if (col.item === void 0 && col.sku === void 0) missing.push("item (or sku)");
+  if (missing.length) {
+    return { entries: [], errors: [{ row: headerIdx + 1, message: `Missing column${missing.length > 1 ? "s" : ""}: ${missing.join(", ")}.` }], warnings, rowCount: 0 };
+  }
+  const groups = /* @__PURE__ */ new Map();
+  let rowCount = 0;
+  let itemSeq = 0;
+  for (let r = headerIdx + 1; r < all.length; r++) {
+    const cells = all[r];
+    if (!cells.some((c) => c.trim())) continue;
+    rowCount++;
+    const line = r + 1;
+    const get = (k) => col[k] === void 0 ? "" : (cells[col[k]] ?? "").trim();
+    const fail = (message) => errors.push({ row: line, message });
+    const location = findLocation(get("location"), ctx.locations);
+    if (!location) {
+      fail(get("location") ? `Unknown location "${get("location")}". Use a location id or a demo account's location name.` : "No location.");
+      continue;
+    }
+    const readyAt = parseReadyAt(get("ready_at"));
+    if (!readyAt) {
+      fail(`Can't read the ready time "${get("ready_at")}". Use YYYY-MM-DD HH:MM (San Francisco time).`);
+      continue;
+    }
+    const sku = get("sku");
+    const menuItem = sku ? ctx.menu.find((m) => m.sku.toLowerCase() === sku.toLowerCase()) : void 0;
+    if (sku && !menuItem) warnings.push({ row: line, message: `SKU ${sku} isn't on the demo menu; using the row's own values.` });
+    const name = get("item") || menuItem?.name || "";
+    if (!name) {
+      fail("No item name.");
+      continue;
+    }
+    const category = get("category") ? findCategory(get("category")) : menuItem?.category ?? null;
+    if (!category) {
+      fail(get("category") ? `Unknown category "${get("category")}". Use one of: ${Object.keys(CATEGORIES).join(", ")}.` : `No category for "${name}".`);
+      continue;
+    }
+    const quantity = Number(get("quantity").replace(/,/g, ""));
+    if (!Number.isFinite(quantity) || quantity <= 0) {
+      fail(`Quantity "${get("quantity")}" must be a number above zero.`);
+      continue;
+    }
+    const shText = get("safe_harbor").toLowerCase();
+    if (!YES.has(shText) && !NO.has(shText)) {
+      fail(`safe_harbor "${get("safe_harbor")}" should be yes or no.`);
+      continue;
+    }
+    const safeHarbor = YES.has(shText);
+    const price = money2(get("unit_price"));
+    const unitFmv = price ?? menuItem?.unitPrice ?? null;
+    if (unitFmv == null || Number.isNaN(unitFmv) || unitFmv < 0) {
+      fail(price === null ? `No unit price for "${name}".` : `Unit price "${get("unit_price")}" isn't a number.`);
+      continue;
+    }
+    const cost = money2(get("unit_cost"));
+    if (Number.isNaN(cost) || cost != null && cost < 0) {
+      fail(`Unit cost "${get("unit_cost")}" isn't a number.`);
+      continue;
+    }
+    const unitBasis = cost ?? menuItem?.unitCost ?? null;
+    if (unitBasis == null && !safeHarbor) {
+      fail(`No unit cost for "${name}". Add one, or set safe_harbor to yes.`);
+      continue;
+    }
+    const lbsText = get("pounds");
+    let pounds = lbsText ? Number(lbsText.replace(/,/g, "")) : NaN;
+    if (lbsText && (!Number.isFinite(pounds) || pounds < 0)) {
+      fail(`Pounds "${lbsText}" isn't a number.`);
+      continue;
+    }
+    if (!lbsText) {
+      if (menuItem) pounds = Math.round(quantity * menuItem.lbsPerUnit * 10) / 10;
+      else {
+        fail(`No pounds for "${name}". Routing needs the weight.`);
+        continue;
+      }
+    }
+    const key = `${location.id}|${readyAt}|${safeHarbor}`;
+    let entry = groups.get(key);
+    if (!entry) {
+      entry = { id: `up${groups.size + 1}`, locationId: location.id, readyAt, safeHarbor, items: [], createdAt: (/* @__PURE__ */ new Date(0)).toISOString() };
+      groups.set(key, entry);
+    }
+    const item = {
+      id: `${entry.id}-i${++itemSeq}`,
+      sku: menuItem?.sku ?? (sku || null),
+      name,
+      category,
+      quantity,
+      unit: get("unit") || menuItem?.unit || "unit",
+      pounds,
+      unitFmv,
+      unitBasis: unitBasis ?? 0
+    };
+    entry.items.push(item);
+  }
+  if (!rowCount) errors.push({ row: 0, message: "The file has a header but no items." });
+  return { entries: [...groups.values()], errors, warnings, rowCount };
+}
+function parseSurplusJson(text, ctx) {
+  let raw;
+  try {
+    raw = JSON.parse(text);
+  } catch (e) {
+    return { entries: [], errors: [{ row: 0, message: `Not valid JSON: ${e.message}` }], warnings: [], rowCount: 0 };
+  }
+  const list = Array.isArray(raw) ? raw : raw?.entries ?? (raw?.entry ? [raw.entry] : null);
+  if (!Array.isArray(list)) return { entries: [], errors: [{ row: 0, message: "Expected an array of entries or { entries: [...] }." }], warnings: [], rowCount: 0 };
+  const errors = [];
+  const entries = [];
+  list.forEach((e, i) => {
+    const row = i + 1;
+    const loc = typeof e?.locationId === "string" ? findLocation(e.locationId, ctx.locations) : null;
+    if (!loc) return errors.push({ row, message: `Entry ${row}: unknown location ${e?.locationId ?? "(none)"}.` });
+    if (!Number.isFinite(Date.parse(e.readyAt))) return errors.push({ row, message: `Entry ${row}: readyAt isn't a timestamp.` });
+    if (!Array.isArray(e.items) || !e.items.length) return errors.push({ row, message: `Entry ${row}: no items.` });
+    const bad = e.items.find((it) => !(it?.category in CATEGORIES) || !(it.quantity > 0) || !(it.unitFmv >= 0) || !(it.pounds >= 0));
+    if (bad) return errors.push({ row, message: `Entry ${row}: item "${bad?.name ?? "?"}" needs a known category, quantity, unitFmv and pounds.` });
+    const id = typeof e.id === "string" && e.id ? e.id : `up${row}`;
+    entries.push({
+      id,
+      locationId: loc.id,
+      readyAt: new Date(e.readyAt).toISOString(),
+      safeHarbor: Boolean(e.safeHarbor),
+      createdAt: e.createdAt ?? (/* @__PURE__ */ new Date(0)).toISOString(),
+      items: e.items.map((it, j) => ({
+        id: typeof it.id === "string" && it.id ? `${id}-${it.id}` : `${id}-i${j + 1}`,
+        sku: it.sku ?? null,
+        name: String(it.name ?? "Item"),
+        category: it.category,
+        quantity: it.quantity,
+        unit: it.unit ?? "unit",
+        pounds: it.pounds,
+        unitFmv: it.unitFmv,
+        unitBasis: it.unitBasis ?? 0
+      }))
+    });
+  });
+  return { entries, errors, warnings: [], rowCount: list.length };
+}
+function analyzeUpload(entries, ctx) {
+  const accountOf = (locationId) => ctx.accounts.find((a) => a.locationIds.includes(locationId));
+  const locations = ctx.accounts.flatMap((a) => a.locations);
+  const locById = new Map(locations.map((l) => [l.id, l]));
+  const planAccounts = ctx.accounts.map((a) => ({ id: a.id, tax: a.tax, locationIds: a.locationIds }));
+  const days = entriesByDate(entries).sort(([a], [b]) => a.localeCompare(b)).map(([serviceDate, list]) => {
+    try {
+      return { serviceDate, plan: planDay({ entries: list, accounts: planAccounts, locations, receivers: ctx.receivers, fleet: ctx.fleet }), error: null };
+    } catch (e) {
+      return { serviceDate, plan: null, error: e.message };
+    }
+  });
+  const matchByBatch = new Map(days.flatMap((d) => d.plan?.matches.map((m) => [m.batch.id, m]) ?? []));
+  const lines = [];
+  for (const e of [...entries].sort((a, b) => a.readyAt.localeCompare(b.readyAt))) {
+    const account = accountOf(e.locationId);
+    const loc = locById.get(e.locationId);
+    if (!account || !loc) continue;
+    const s = summarizeEntry(e.items, { safeHarbor: e.safeHarbor, location: loc, tax: account.tax });
+    for (const item of e.items) {
+      const l = s.lines.find((x) => x.itemId === item.id);
+      const batchId = `${e.id}-${item.category}${l.heldBack ? "-held" : ""}`;
+      const m = matchByBatch.get(batchId);
+      let status;
+      let destination;
+      let note = null;
+      if (l.heldBack) {
+        status = "held_back";
+        destination = "Compost (held back)";
+        note = l.heldBackReason;
+      } else if (m?.destination.kind === "receiver") {
+        status = "donated";
+        destination = m.destination.receiverName;
+      } else if (m?.destination.kind === "compost") {
+        status = "composted";
+        destination = "Compost";
+        note = m.destination.reason;
+      } else {
+        status = "composted";
+        destination = "Not planned";
+        note = days.find((d) => d.serviceDate === serviceDateOf(e))?.error ?? "No plan for this batch.";
+      }
+      lines.push({
+        entryId: e.id,
+        itemId: item.id,
+        serviceDate: serviceDateOf(e),
+        readyAt: e.readyAt,
+        accountId: account.id,
+        locationId: loc.id,
+        locationName: loc.name,
+        name: item.name,
+        sku: item.sku,
+        category: item.category,
+        quantity: item.quantity,
+        unit: item.unit,
+        pounds: item.pounds,
+        unitFmv: l.unitFmv,
+        unitBasis: l.unitBasis,
+        basisMethod: l.basisMethod,
+        unitDeduction: l.unitDeduction,
+        deduction: l.deduction,
+        deductionKept: status === "donated" ? l.deduction : 0,
+        status,
+        destination,
+        note
+      });
+    }
+  }
+  const round = (n) => Math.round(n * 100) / 100;
+  const sum = (ls, f) => round(ls.reduce((t, l) => t + f(l), 0));
+  const byAccount = ctx.accounts.map((a) => {
+    const mine = lines.filter((l) => l.accountId === a.id);
+    if (!mine.length) return null;
+    const kept = sum(mine, (l) => l.deductionKept);
+    const cap = applyEntityCap(a.tax.ytdDeductions + kept, a.tax.taxableIncome, { year: a.tax.taxYear, entityType: a.tax.entityType, carryforwards: a.tax.carryforwards });
+    return { accountId: a.id, name: a.name, deduction: sum(mine, (l) => l.status === "held_back" ? 0 : l.deduction), deductionKept: kept, taxSavings: estimatedTaxSavings(kept, a.tax.marginalRate), capRoomLeft: cents(Math.max(0, cap.limit - cap.allowed)), taxYear: a.tax.taxYear };
+  }).filter((x) => x !== null);
+  return {
+    lines,
+    days,
+    byAccount,
+    totals: {
+      items: lines.length,
+      pounds: Math.round(lines.reduce((t, l) => t + l.pounds, 0) * 10) / 10,
+      deduction: sum(lines, (l) => l.status === "held_back" ? 0 : l.deduction),
+      deductionKept: sum(lines, (l) => l.deductionKept),
+      deductionLost: sum(lines.filter((l) => l.status === "composted"), (l) => l.deduction),
+      heldBack: lines.filter((l) => l.status === "held_back").length
+    }
+  };
+}
+var csvCell = (v) => {
+  const s = v == null ? "" : String(v);
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+function itemizedCsv(lines) {
+  const head = ["service_date", "ready_at", "location", "item", "sku", "category", "quantity", "unit", "pounds", "unit_fmv", "unit_basis", "basis_method", "unit_deduction", "deduction_if_donated", "deduction_kept", "status", "destination", "note"];
+  const rows = lines.map((l) => [l.serviceDate, l.readyAt, l.locationName, l.name, l.sku, CATEGORIES[l.category].label, l.quantity, l.unit, l.pounds, l.unitFmv, l.unitBasis, l.basisMethod, l.unitDeduction, l.deduction, l.deductionKept, l.status, l.destination, l.note]);
+  return [head, ...rows].map((r) => r.map(csvCell).join(",")).join("\n") + "\n";
+}
+function isSb1383Csv(text) {
+  const head = (parseCsv(text.slice(0, 2e3)).find((r) => r.some((c) => c.trim())) ?? []).map((h) => norm(h).replace(/ /g, "_"));
+  return head.includes("month") && head.includes("food_recovery_organization") && head.includes("pounds_recovered");
+}
+function parseSb1383Csv(text, ctx) {
+  const all = parseCsv(text);
+  const errors = [];
+  const headerIdx = all.findIndex((r) => r.some((c) => c.trim()));
+  const header = (all[headerIdx] ?? []).map((h) => norm(h).replace(/ /g, "_"));
+  const ix = (k) => header.indexOf(k);
+  const [cMonth, cLoc, cOrg, cLbs, cCol] = ["month", "location", "food_recovery_organization", "pounds_recovered", "collections"].map(ix);
+  const recs = ctx.accounts.map((a) => ({ a, records: buildAllRecords(a.history, { donor: a.donor, locations: a.locations }) }));
+  const checks = [];
+  const lines = [];
+  const used = /* @__PURE__ */ new Set();
+  for (let r = headerIdx + 1; r < all.length; r++) {
+    const cells = all[r];
+    if (!cells.some((c) => c.trim())) continue;
+    const row = r + 1;
+    const get = (i) => i < 0 ? "" : (cells[i] ?? "").trim();
+    const month = get(cMonth);
+    if (!/^\d{4}-\d{2}$/.test(month)) {
+      errors.push({ row, message: `Month "${month}" should be YYYY-MM.` });
+      continue;
+    }
+    const locText = get(cLoc);
+    const found = recs.map((x) => ({ ...x, loc: findLocation(locText, x.a.locations) })).find((x) => x.loc);
+    const hit = found?.loc ? { ...found, loc: found.loc } : null;
+    if (!hit) {
+      errors.push({ row, message: `Unknown location "${locText}". It isn't in a demo account.` });
+      continue;
+    }
+    const org = norm(get(cOrg));
+    const mine = hit.records.filter(
+      (d) => d.date.startsWith(month) && d.donor.location.id === hit.loc.id && norm(d.receiver.name) === org
+    );
+    if (!mine.length) {
+      errors.push({ row, message: `No donation records for ${hit.loc.name} \u2192 ${get(cOrg)} in ${month}.` });
+      continue;
+    }
+    const reportedPounds = Number(get(cLbs).replace(/,/g, ""));
+    const reportedCollections = Number(get(cCol));
+    const recordPounds = Math.round(mine.reduce((s, d) => s + d.totals.pounds, 0) * 10) / 10;
+    const deduction = cents(mine.reduce((s, d) => s + d.totals.deduction, 0));
+    checks.push({
+      row,
+      month,
+      location: hit.loc.name,
+      receiver: mine[0].receiver.name,
+      reportedPounds,
+      reportedCollections,
+      recordPounds,
+      recordCollections: mine.length,
+      deduction,
+      matches: Math.abs(recordPounds - reportedPounds) <= 0.1 && reportedCollections === mine.length
+    });
+    for (const d of mine) {
+      if (used.has(d.id)) continue;
+      used.add(d.id);
+      for (const [j, l] of d.lines.entries()) {
+        lines.push({
+          entryId: d.id,
+          itemId: `${d.id}-${j}`,
+          serviceDate: d.date,
+          readyAt: d.pickedUpAt,
+          accountId: hit.a.id,
+          locationId: hit.loc.id,
+          locationName: hit.loc.name,
+          name: l.name,
+          sku: l.sku,
+          category: l.category,
+          quantity: l.quantity,
+          unit: l.unit,
+          pounds: l.pounds,
+          unitFmv: l.unitFmv,
+          unitBasis: l.unitBasis,
+          basisMethod: l.basisMethod,
+          unitDeduction: l.unitDeduction,
+          deduction: l.deduction,
+          deductionKept: l.deduction,
+          status: "donated",
+          destination: d.receiver.name,
+          note: d.id
+        });
+      }
+    }
+  }
+  if (!checks.length && !errors.length) errors.push({ row: 0, message: "The report has a header but no rows." });
+  lines.sort((a, b) => a.readyAt.localeCompare(b.readyAt) || a.locationName.localeCompare(b.locationName));
+  const round = (n) => Math.round(n * 100) / 100;
+  const byAccount = ctx.accounts.map((a) => {
+    const kept = round(lines.filter((l) => l.accountId === a.id).reduce((s, l) => s + l.deduction, 0));
+    if (!lines.some((l) => l.accountId === a.id)) return null;
+    const cap = applyEntityCap(kept, a.tax.taxableIncome, { year: a.tax.taxYear, entityType: a.tax.entityType, carryforwards: a.tax.carryforwards });
+    return { accountId: a.id, name: a.name, deduction: kept, deductionKept: kept, taxSavings: estimatedTaxSavings(kept, a.tax.marginalRate), capRoomLeft: cents(Math.max(0, cap.limit - cap.allowed)), taxYear: a.tax.taxYear };
+  }).filter((x) => x !== null);
+  const total = round(lines.reduce((s, l) => s + l.deduction, 0));
+  return {
+    checks,
+    lines,
+    errors,
+    byAccount,
+    totals: {
+      items: lines.length,
+      pounds: Math.round(lines.reduce((s, l) => s + l.pounds, 0) * 10) / 10,
+      deduction: total,
+      deductionKept: total,
+      deductionLost: 0,
+      heldBack: 0,
+      donations: used.size,
+      months: [...new Set(checks.map((c) => c.month))].sort()
+    }
+  };
+}
 export {
   CATEGORIES,
   DEDUCTION_DISCLAIMER,
   REQUIREMENTS,
+  UPLOAD_TEMPLATE_CSV,
+  analyzeUpload,
   buildAllRecords,
   buildDispatchView,
   channelOf,
@@ -1557,6 +2073,11 @@ export {
   form8283Csv,
   form8283Requirement,
   formatSF,
+  isSb1383Csv,
+  itemizedCsv,
+  parseSb1383Csv,
+  parseSurplusCsv,
+  parseSurplusJson,
   planDay,
   preparedFoodHold,
   routeGeometry,

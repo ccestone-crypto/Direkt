@@ -15,7 +15,7 @@ test("both Base44 apps are self-contained and the codes entity is locked to the 
   }
   const entity = readFileSync(new URL("../apps/client/base44/entities/DemoNight.jsonc", import.meta.url), "utf8");
   assert.match(entity, /"rls": \{ "read": false, "write": false \}/);
-  assert.match(readFileSync(new URL("../apps/hq/base44/config.jsonc", import.meta.url), "utf8"), /"visibility": "private"/);
+  assert.match(readFileSync(new URL("../apps/hq/base44/config.jsonc", import.meta.url), "utf8"), /"visibility": "public"/);
 });
 
 test("demo night: offer → accept → handoff code → load → delivery PIN, with each party seeing only its own code", async () => {

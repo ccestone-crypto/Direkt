@@ -12,11 +12,15 @@ export default function Overview() {
     <main className="page">
       <h1>Direkt HQ</h1>
       <p className="lede">
-        The internal side of Direkt: the CFO&rsquo;s deduction forecast and the master map. Restaurants, food programs and drivers
-        use the separate client app on its own domain and never see this one.
+        The operations side of Direkt: the deduction engine for uploaded files, the CFO&rsquo;s deduction forecast and the master map.
+        Restaurants, food programs and drivers use the separate client app on its own domain.
       </p>
       {d?.fc && (
         <div className="grid">
+          <a className="card stat" href="#/upload" style={{ textDecoration: "none", color: "inherit" }}>
+            <span>Deduction engine</span><strong>Upload a file</strong>
+            <span>Itemized deductions, matching and routes for a CSV of surplus or an SB 1383 report</span>
+          </a>
           <a className="card stat" href="#/cfo" style={{ textDecoration: "none", color: "inherit" }}>
             <span>Projected deduction, next 12 months</span><strong>{usd(d.fc.total.p50)}</strong>
             <span>{usd(d.fc.total.p10)}–{usd(d.fc.total.p90)} · {d.g.name}</span>
@@ -32,7 +36,7 @@ export default function Overview() {
         <table>
           <thead><tr><th>App</th><th>Who</th><th>What</th></tr></thead>
           <tbody>
-            <tr><th>Direkt HQ (this app, private)</th><td>Direkt staff, a client&rsquo;s CFO by invitation</td><td>CFO forecast, master map of every restaurant, receiver and route</td></tr>
+            <tr><th>Direkt HQ (this app, public)</th><td>Direkt staff, a client&rsquo;s CFO, anyone with the link</td><td>Deduction engine on uploaded files, CFO forecast, master map of every restaurant, receiver and route</td></tr>
             <tr><th>Direkt (client app, public)</th><td>Restaurants, food programs, drivers</td><td>Supply: tonight&rsquo;s pickups and handoff codes. Demand: incoming food and delivery PINs. Transport: offers, trips, stops.</td></tr>
           </tbody>
         </table>

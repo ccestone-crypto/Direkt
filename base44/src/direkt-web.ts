@@ -20,3 +20,12 @@ export {
   sb1383Monthly,
 } from "../../lib/records.ts";
 export { REQUIREMENTS } from "../../lib/onboarding.ts";
+export {
+  UPLOAD_TEMPLATE_CSV,
+  analyzeUpload,
+  isSb1383Csv,
+  itemizedCsv,
+  parseSb1383Csv,
+  parseSurplusCsv,
+  parseSurplusJson,
+} from "../../lib/upload.ts";

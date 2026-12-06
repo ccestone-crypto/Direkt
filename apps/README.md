@@ -2,7 +2,7 @@
 
 | App | Folder | Who uses it | Visibility | Pages |
 |---|---|---|---|---|
-| **Direkt HQ** | `apps/hq` | Direkt staff; a client's CFO by invitation | private (invited users only) | Overview, CFO forecast, Master map |
+| **Direkt HQ** | `apps/hq` | Direkt staff, a client's CFO, anyone with the link | public (no sign-in) | Overview, Deduction engine, CFO forecast, Master map |
 | **Direkt** | `apps/client` | Donors (restaurants and grocers), receivers (food programs, the food bank, carriers), drivers | public (anyone can sign in) | Log surplus, Pickup plan, Records, Receiving, Restaurant, Food program, Driver |
 
 Each folder is a complete Base44 project (Vite + React frontend, backend functions, entities). Each one is
@@ -21,7 +21,15 @@ To create them again elsewhere, `base44 link --create --workspace <id>` takes th
 
 ## What each app does
 
-**Direkt HQ**
+**Direkt HQ** (public: anyone can open it; everything shown is demo data)
+- **Deduction engine** (`#/upload`): upload a CSV (or JSON) of surplus items, one row per item, and it runs the
+  deduction engine, matching and routing (`lib/upload.ts` → `planDay`) in the browser. Shows the itemized list with
+  each item's FMV, basis, deduction and where it goes (receiver, compost or held back), totals per account against
+  the 15% limit, and the routes per day; downloads the itemized CSV. It also takes the SB 1383 monthly report
+  from the client's Records page and traces every row back to the donation records behind it, checks pounds and
+  collections, and itemizes their deductions. "Download template" gives the column layout.
+- **Interest list** (`#/interest`, not in the menu) still needs a signed-in user: the `direkt-dispatch`
+  function refuses anonymous calls, so registrations' contact details stay private.
 - **CFO forecast** (`#/cfo`), for the restaurant group or the grocery account: next 12 months of deductions for the group, with a p10–p90 range per location,
   and the tax year against the 15% limit, with federal and California savings. It runs the `cfoForecast`
   action live in the `direkt-dispatch` function; if that can't run, it shows the snapshot built with the app
@@ -72,7 +80,7 @@ npx base44 deploy
 `base44 link` writes `base44/.app.jsonc` (the app id). It's in `.gitignore`; don't commit it.
 
 After deploying:
-1. **Invite people to HQ**: it's private, so only invited users can sign in.
+1. HQ is public, so there's nobody to invite. Only the interest list asks for a sign-in.
 2. **Optional, live traffic for routing**: `npx base44 secrets set GOOGLE_MAPS_API_KEY=...` (or `TOMTOM_API_KEY`)
    in `apps/hq`. It's billed per matrix element by the provider.
 3. **Run the demo**: open the client app, sign in, press *Start tonight's demo*, then open Driver, Restaurant
